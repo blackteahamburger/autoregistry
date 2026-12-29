@@ -126,3 +126,32 @@ def test_public_annotations_are_resolvable():
     for interface in (TypedRegistry, RegistryView):
         for name in ("keys", "items", "values"):
             assert "return" in get_type_hints(getattr(interface, name))
+
+
+def test_literal_keys_and_aliases():
+    values = TypedRegistry[int]()
+    view: RegistryView[int] = values
+    values(1, name="Example.COM", aliases="Site/File")
+    values["Example/COM"] = 2
+    assert view["example.com"] == view.get("SITE/file") == 1
+    assert "EXAMPLE/com" in view
+    assert view["example/com"] == 2
+    with pytest.raises(KeyCollisionError):
+        values(3, name="new", aliases=["other", "site/file"])
+    assert list(view) == ["example.com", "site/file", "example/com"]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"flat_keys": True},
+        {"flat_keys": False},
+        {"recursive": False},
+        {"register_self": True},
+        {"redirect": False},
+        {"key_attribute": "id"},
+    ],
+)
+def test_rejects_options_for_other_registry_types(options):
+    with pytest.raises(TypeError):
+        TypedRegistry[int](**options)

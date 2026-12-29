@@ -1,8 +1,16 @@
+import re
+from typing import get_type_hints
+
 import pytest
 
 import autoregistry
 from autoregistry._registry import _Registry
-from autoregistry.config import RegistryConfig
+from autoregistry.config import (
+    ClassOptions,
+    DecoratorOptions,
+    EntryOptions,
+    RegistryConfig,
+)
 from autoregistry.regex import key_split, to_snake_case
 
 
@@ -33,9 +41,41 @@ def test_registry_config_update_invalid_key():
         config.update(
             {
                 "suffix": "test",
-                "not_valid_config_key": None,  # This should be ignored.
+                "not_valid_config_key": None,  # pyright: ignore[reportArgumentType]
             }
         )
+
+    assert config.suffix == ""
+
+
+def test_config_option_types_match_fields():
+    assert get_type_hints(ClassOptions) == get_type_hints(RegistryConfig)
+    assert set(get_type_hints(ClassOptions)) - set(
+        get_type_hints(DecoratorOptions)
+    ) == {"register_self", "redirect", "key_attribute"}
+    assert set(get_type_hints(DecoratorOptions)) - set(
+        get_type_hints(EntryOptions)
+    ) == {"recursive", "flat_keys"}
+
+
+def test_update_rejects_non_fields():
+    config = RegistryConfig()
+    with pytest.raises(TypeError):
+        config.update({"copy": None})  # pyright: ignore[reportArgumentType]
+    assert config.copy() == config
+
+
+def test_update_recompiles_regex_atomically():
+    config = RegistryConfig(regex="^A")
+    config.update({"regex": "^B"})
+    with pytest.raises(re.error):
+        config.update({"regex": "["})
+    assert config.regex == "^B"
+    assert config.format("Beta") == "beta"
+    with pytest.raises(autoregistry.InvalidNameError):
+        config.format("Alpha")
+    config.update({"regex": ""})
+    assert config.format("Alpha") == "alpha"
 
 
 def test_registry_config_cannot_derive_name():

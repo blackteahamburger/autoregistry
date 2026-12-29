@@ -1,10 +1,40 @@
 import dataclasses
 import re
 from dataclasses import asdict, dataclass
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, TypedDict, cast
 
 from .exceptions import InvalidNameError
 from .regex import hyphenate, key_split, to_snake_case
+
+
+class EntryOptions(TypedDict, total=False):
+    """Naming and collision options shared by all registries."""
+
+    case_sensitive: bool
+    prefix: str
+    suffix: str
+    strip_prefix: bool
+    strip_suffix: bool
+    regex: str
+    snake_case: bool
+    hyphen: bool
+    transform: Optional[Callable[[str], str]]
+    overwrite: bool
+
+
+class DecoratorOptions(EntryOptions, total=False):
+    """Additional options for module discovery and hierarchical lookup."""
+
+    recursive: bool
+    flat_keys: bool
+
+
+class ClassOptions(DecoratorOptions, total=False):
+    """Inheritable options for class registries."""
+
+    register_self: bool
+    redirect: bool
+    key_attribute: Optional[str]
 
 
 @dataclass
@@ -49,18 +79,16 @@ class RegistryConfig:
     def __post_init__(self) -> None:
         self._regex_validator = re.compile(self.regex) if self.regex else None
 
-    def asdict(self) -> Dict[str, Any]:
-        return asdict(self)
+    def asdict(self) -> ClassOptions:
+        return cast(ClassOptions, asdict(self))
 
     def copy(self) -> "RegistryConfig":
         return dataclasses.replace(self)
 
-    def update(self, new: Dict[str, Any]) -> None:
-        for key, value in new.items():
-            if hasattr(self, key):
-                setattr(self, key, value)
-            else:
-                raise TypeError(f"Unexpected configuration value {key}={value}")
+    def update(self, new: ClassOptions) -> None:
+        """Validate field names and rebuild derived state before applying changes."""
+        updated = dataclasses.replace(self, **new)
+        vars(self).update(vars(updated))
 
     def getitem(self, registry: Dict[str, Any], key: str) -> Any:
         """Key/Value lookup with keysplitting and optional case-insensitivity."""

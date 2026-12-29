@@ -8,7 +8,7 @@ def test_typo():
     # Make sure we catch invalid parameters
     with pytest.raises(TypeError):
 
-        class Sensor(Registry, asdklfjlk=123):
+        class Sensor(Registry, asdklfjlk=123):  # pyright: ignore[reportArgumentType]
             pass
 
 
@@ -315,3 +315,26 @@ def test_skip():
         pass
 
     assert list(Sensor.keys()) == ["temperature"]
+
+
+def test_subclass_overrides_only_explicit_options():
+    class Root(Registry, regex="^A", transform=str.upper, case_sensitive=True):
+        pass
+
+    class Alpha(Root, regex="^B", transform=None, case_sensitive=False):
+        pass
+
+    class Beta(Alpha):
+        pass
+
+    assert Root["ALPHA"] is Alpha
+    assert Alpha["beta"] is Beta
+    with pytest.raises(InvalidNameError):
+
+        class Another(Alpha):
+            pass
+
+    with pytest.raises(InvalidNameError):
+
+        class Bad(Root):
+            pass

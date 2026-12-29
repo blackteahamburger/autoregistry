@@ -192,9 +192,10 @@ original function, register it after its definition:
    assert count(path="hello", offset=2) == 7
 
 Type checks are static. A typed registry stores a module as a single value
-and only looks up direct entries, so a query cannot descend into a registered
-object and return an unrelated type. Use ``RegistryDecorator`` for module
-discovery or :ref:`Key Splitting`.
+and treats each name as one key, including dots and slashes. For example,
+``readers["example.org/text"]`` looks up that exact path without descending
+into a stored object. The usual ``case_sensitive`` setting still applies.
+Use ``RegistryDecorator`` for module discovery or :ref:`Key Splitting`.
 
 For a class registry, ``RegistryView`` gives an alias a read-only interface.
 This also helps type checkers distinguish key lookup from generic type

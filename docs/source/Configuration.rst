@@ -3,6 +3,40 @@
 Configuration
 =============
 
+Choosing options
+^^^^^^^^^^^^^^^^
+
+The option dictionaries in ``autoregistry.config`` let type checkers validate
+shared settings before you pass them to a registry. All keys are optional.
+
+* ``EntryOptions`` covers naming, case sensitivity and overwriting for
+  ``TypedRegistry[T]``. Keys are always literal, so omit ``flat_keys``.
+* ``DecoratorOptions`` adds ``recursive`` and ``flat_keys`` for
+  ``RegistryDecorator()`` and ``Registry()``.
+* ``ClassOptions`` adds ``register_self``, ``redirect`` and ``key_attribute``
+  for registry classes. The class arguments ``name``, ``aliases``, ``skip``
+  and ``base`` apply only to the class being defined.
+
+.. code-block:: python
+
+   from autoregistry import Registry, TypedRegistry
+   from autoregistry.config import ClassOptions, EntryOptions
+
+   options: EntryOptions = {"case_sensitive": True}
+   ports = TypedRegistry[int](**options)
+   ports["example.org"] = 443
+
+   settings: ClassOptions = {"key_attribute": "code", "flat_keys": True}
+
+
+   class Plugin(Registry, **settings):
+       pass
+
+
+Type checkers differ in how they validate class keywords, particularly with
+custom metaclasses. Annotating the settings separately also checks them in
+these cases.
+
 Configuring Inheritance
 ^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -79,7 +113,9 @@ by configurations like ``strip_suffix``.
 Similarly, directly setting a registry element ``my_registry["myfunction"] = myfunction`` is not subject to naming rules.
 However, values are still subject to the ``overwrite`` configuration and will raise ``KeyCollisionError`` if
 ``name`` or ``aliases`` attempts to overwrite an existing entry while ``overwrite=False``.
-By default, ``.`` and ``/`` separate path components. Use ``flat_keys=True`` to include them in a name or alias. See :ref:`Key Splitting`.
+For class and decorator registries, ``.`` and ``/`` separate path components
+by default. Use ``flat_keys=True`` to include them in a name or alias.
+See :ref:`Key Splitting`.
 
 When a parent specifies ``key_attribute``, the attribute takes precedence over
 ``name``. Extra aliases still work.

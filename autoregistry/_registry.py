@@ -1,6 +1,8 @@
 import inspect
 import os
+import sys
 from abc import ABCMeta
+from dataclasses import replace
 from functools import partial
 from inspect import ismodule
 from pathlib import Path
@@ -33,8 +35,9 @@ _T = TypeVar("_T")
 _D = TypeVar("_D")
 _T_co = TypeVar("_T_co", covariant=True)
 _MISSING = object()
+_Objects = Union[Callable[..., Any], ModuleType, List[Any], Tuple[Any, ...], None]
 
-from .config import RegistryConfig
+from .config import ClassOptions, DecoratorOptions, EntryOptions, RegistryConfig
 from .exceptions import (
     CannotDeriveNameError,
     CannotRegisterPythonBuiltInError,
@@ -43,6 +46,17 @@ from .exceptions import (
     ModuleAliasError,
     RegistryError,
 )
+
+if sys.version_info >= (3, 11):
+    from typing import Unpack
+elif TYPE_CHECKING:
+    from typing_extensions import Unpack
+else:
+    # Keep runtime annotation inspection available without a backport.
+    class Unpack:
+        def __class_getitem__(cls, options: type) -> Any:
+            return Any
+
 
 DICT_METHODS = (
     "__getitem__",
@@ -398,11 +412,12 @@ class RegistryMeta(ABCMeta, _DictMixin):
         cls_name: str,
         bases: Tuple[type, ...],
         namespace: Dict[str, Any],
+        *,
         name: Union[str, None] = None,
         aliases: Union[str, None, Iterable[str]] = None,
         skip: bool = False,
         base: bool = False,
-        **config: Any,
+        **config: Unpack[ClassOptions],
     ) -> "RegistryMeta":
         """Create Class Constructor.
 
@@ -423,7 +438,6 @@ class RegistryMeta(ABCMeta, _DictMixin):
         # that hooks like __init_subclass__ have appropriately set registry attributes.
         # Each subclass gets its own registry.
 
-        # Copy the nearest parent config
         if "__registry__" in namespace:
             # Some class construction libraries, like ``attrs``, will recreate a class.
             # In these situations, the old-class will have it's attributes (like the __registry__
@@ -436,7 +450,7 @@ class RegistryMeta(ABCMeta, _DictMixin):
             for parent_cls in bases:
                 parent_registry = getattr(parent_cls, "__registry__", None)
                 if parent_registry is not None:
-                    registry_config = parent_registry.config.copy()
+                    parent_config = parent_registry.config
                     break
             else:
                 # No parent config, create a new one from scratch.
@@ -446,13 +460,11 @@ class RegistryMeta(ABCMeta, _DictMixin):
                 new_cls = super().__new__(cls, cls_name, bases, namespace)
                 return new_cls
 
-        # Derive registry name before updating registry config, since a classes own name is
-        # subject to it's parents configuration, not its own.
-        if registry_config.key_attribute is not None:
-            name = _attribute_key(namespace, registry_config.key_attribute)
-        registry_name = registry_config.format(cls_name) if name is None else name
-
-        registry_config.update(config)
+        # Use the parent's rules for this class and apply overrides to its children.
+        if parent_config.key_attribute is not None:
+            name = _attribute_key(namespace, parent_config.key_attribute)
+        registry_name = parent_config.format(cls_name) if name is None else name
+        registry_config = replace(parent_config, **config)
 
         namespace["__registry__"] = _Registry(
             registry_config, name=registry_name, base=base
@@ -499,6 +511,14 @@ class Registry(metaclass=RegistryMeta, base=True):
     # intentionally *not* re-declared here: bare ``Callable`` annotations on the
     # class body shadow the metaclass methods and break class-level access under
     # pyright ("missing self/cls" on ``type[MyRegistry]``).
+    if TYPE_CHECKING:
+        # Bare Registry() builds a decorator. Subclasses can still provide
+        # their own constructor without inheriting a restrictive __new__.
+        def __init__(
+            self, objs: _Objects = None, /, **config: Unpack[DecoratorOptions]
+        ) -> None:
+            ...
+
     def __new__(cls: Type[_R], *args: Any, **kwargs: Any) -> _R:
         if cls is Registry:
             # A bare ``Registry()`` is being explicitly created for decorating.
@@ -517,11 +537,9 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
 
     def __init__(
         self,
-        objs: Union[
-            Callable[..., Any], ModuleType, List[Any], Tuple[Any, ...], None
-        ] = None,
+        objs: _Objects = None,
         /,
-        **config: Any,
+        **config: Unpack[DecoratorOptions],
     ) -> None:
         """Create a Registry for decorating."""
         # Each decorator has an independent registry.
@@ -610,7 +628,8 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
                     # Only traverse direct submodules
                     continue
 
-                subregistry = RegistryDecorator(**config.asdict())
+                subregistry = RegistryDecorator()
+                subregistry.__registry__.config = config.copy()
                 subregistry(handle)
                 name = subregistry.__registry__.config.format(elem_name)
                 self(subregistry, name=name)
@@ -669,21 +688,17 @@ class TypedRegistry(_DictMixin, Generic[_T]):
     for module discovery or hierarchical lookups.
     """
 
-    def __init__(self, **config: Any) -> None:
-        """Apply the standard registry naming and collision options."""
-        self.__registry__: _Registry = _Registry(RegistryConfig(**config))
-
-    def _key(self, key: str) -> str:
-        return key if self.__registry__.config.case_sensitive else key.lower()
-
-    def __getitem__(self, key: str) -> _T:
-        return cast(_T, self.__registry__[self._key(key)])
-
-    def __contains__(self, key: str) -> bool:
-        return self._key(key) in self.__registry__
+    def __init__(self, **config: Unpack[EntryOptions]) -> None:
+        """Always treat the entire name, including dots and slashes, as one key."""
+        for key in config:
+            if key not in EntryOptions.__annotations__:
+                raise TypeError(f"Unexpected TypedRegistry option {key!r}")
+        self.__registry__: _Registry = _Registry(
+            RegistryConfig(flat_keys=True, **config)
+        )
 
     def __setitem__(self, key: str, value: _T) -> None:
-        self.__registry__.register(value, name=self._key(key))
+        self.__registry__.register(value, name=key)
 
     @overload
     def __call__(
@@ -714,16 +729,15 @@ class TypedRegistry(_DictMixin, Generic[_T]):
         if obj is _MISSING:
             return partial(self.__call__, name=name, aliases=aliases)
 
-        if isinstance(aliases, str):
-            aliases = [self._key(aliases)]
-        elif aliases is not None:
-            aliases = map(self._key, aliases)
-        self.__registry__.register(obj, name=self._key(name), aliases=aliases)
+        self.__registry__.register(obj, name=name, aliases=aliases)
         return obj
 
     if TYPE_CHECKING:
         # The implementations from _DictMixin work unchanged. Only their
         # return types differ from the heterogeneous RegistryDecorator.
+        def __getitem__(self, key: str) -> _T:
+            ...
+
         def values(self) -> ValuesView[_T]:
             ...
 
