@@ -1,9 +1,11 @@
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Dict, Tuple, Type, cast
 
 from pydantic import BaseModel as PydanticBaseModel
+from pydantic import Field, PrivateAttr
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
+from typing_extensions import dataclass_transform
 
 from ._registry import DICT_METHODS, Registry, RegistryMeta
 
@@ -19,24 +21,34 @@ else:
     PydanticBaseModelMetaclass = type(PydanticBaseModel)
 
 
-def _update_model_field(cls, field_name, field_info):
+def _update_model_field(
+    cls: Type[PydanticBaseModel], field_name: str, field_info: FieldInfo
+) -> None:
     """Update both model_fields and __pydantic_fields__ with given FieldInfo."""
     cls.model_fields[field_name] = field_info
     if hasattr(cls, "__pydantic_fields__"):
         cls.__pydantic_fields__[field_name] = field_info
 
 
-def _remove_model_field(cls, field_name):
+def _remove_model_field(cls: Type[PydanticBaseModel], field_name: str) -> None:
     """Remove field from both model_fields and __pydantic_fields__."""
     cls.model_fields.pop(field_name, None)
     if hasattr(cls, "__pydantic_fields__"):
         cls.__pydantic_fields__.pop(field_name, None)
 
 
+# The combined metaclass needs the same keyword-only field semantics as Pydantic.
+@dataclass_transform(kw_only_default=True, field_specifiers=(Field, PrivateAttr))
 class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
     """Metaclass that combines Pydantic's ModelMetaclass with AutoRegistry's RegistryMeta."""
 
-    def __new__(mcs, cls_name, bases, namespace, **kwargs):  # noqa: N804
+    def __new__(
+        mcs,  # noqa: N804
+        cls_name: str,
+        bases: Tuple[type, ...],
+        namespace: Dict[str, Any],
+        **kwargs: Any,
+    ) -> Type["BaseModel"]:
         """
         Clean up DICT_METHODS from Pydantic model_fields.
 
@@ -50,6 +62,7 @@ class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
         """
         # Save user's explicit field annotations and default values before super().__new__()
         # (RegistryMeta will wrap defaults in MethodDescriptor, so we need originals)
+        user_annotations: Dict[str, Any]
         if "__annotate_func__" in namespace:
             # Python 3.14+ (PEP 649): annotations are lazily evaluated via __annotate_func__
             try:
@@ -76,7 +89,10 @@ class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
                     category=UserWarning,
                 )
             # Call parent metaclasses (Pydantic and Registry)
-            cls = super().__new__(mcs, cls_name, bases, namespace, **kwargs)
+            cls = cast(
+                Type["BaseModel"],
+                super().__new__(mcs, cls_name, bases, namespace, **kwargs),
+            )
 
         if not hasattr(cls, "model_fields"):  # pragma: no cover
             # Defensive: model_fields always exists in Pydantic v2
@@ -104,32 +120,35 @@ class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
 
         return cls
 
-    def __call__(cls, *args, **kwargs):  # noqa: N805
-        """Create an instance and ensure Registry methods stay at class level.
+    # Let type checkers see the constructor generated for each model.
+    if not TYPE_CHECKING:
 
-        With proper field cleanup in __new__, DICT_METHODS should only appear in
-        instance __dict__ if the user explicitly defined them as fields. We only
-        remove DICT_METHODS that are callable (actual methods that leaked through),
-        not user field values.
-        """
-        instance = super().__call__(*args, **kwargs)
+        def __call__(cls, *args: Any, **kwargs: Any) -> Any:  # noqa: N805
+            """Create an instance and ensure Registry methods stay at class level.
 
-        # Remove any DICT_METHODS that are callable (methods that leaked through)
-        # Keep DICT_METHODS that are user-defined field values (not callable)
-        for method_name in DICT_METHODS:
-            value = instance.__dict__.get(method_name)
-            if value is not None and callable(value):  # pragma: no cover
-                # Safety net: __new__ should prevent this, but we double-check
-                instance.__dict__.pop(method_name, None)
+            With proper field cleanup in __new__, DICT_METHODS should only appear in
+            instance __dict__ if the user explicitly defined them as fields. We only
+            remove DICT_METHODS that are callable (actual methods that leaked through),
+            not user field values.
+            """
+            instance = super().__call__(*args, **kwargs)
 
-        return instance
+            # Remove any DICT_METHODS that are callable (methods that leaked through)
+            # Keep DICT_METHODS that are user-defined field values (not callable)
+            for method_name in DICT_METHODS:
+                value = instance.__dict__.get(method_name)
+                if value is not None and callable(value):  # pragma: no cover
+                    # Safety net: __new__ should prevent this, but we double-check
+                    instance.__dict__.pop(method_name, None)
+
+            return instance
 
 
 class BaseModel(
     PydanticBaseModel,
     Registry,
     metaclass=PydanticRegistryMeta,
-    base=True,  # type: ignore[call-arg]
+    base=True,
 ):
     """Base class combining Pydantic's BaseModel with AutoRegistry."""
 

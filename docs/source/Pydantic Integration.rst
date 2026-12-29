@@ -39,6 +39,13 @@ This gives you both AutoRegistry and Pydantic features:
    >>> pikachu.health
    100
 
+Type checkers use the fields of the model being constructed. In this example,
+``Pikachu()`` has a default for ``health``. A lookup like ``Pokemon["pikachu"]``
+is typed as ``type[Pokemon]``, so the checker expects the base model's required
+``health`` argument. If you need a particular subclass's defaults, narrow the
+lookup result first with ``issubclass(model, Pikachu)``. See also the
+``RegistryView`` example in :ref:`Typed registries`.
+
 Configuration Options
 ^^^^^^^^^^^^^^^^^^^^^
 

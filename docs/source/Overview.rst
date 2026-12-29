@@ -1,6 +1,7 @@
 Overview
 ========
-All of AutoRegistry's functionality comes from the ``Registry`` class.
+Use ``Registry`` for class hierarchies or collections of different types.
+For entries with a shared interface, see :ref:`Typed registries`.
 
 .. code-block:: python
 
@@ -60,7 +61,8 @@ Unlike a dictionary, the queries are, by default, case-insensitive:
 
 If an unregistered string is queried, a ``KeyError`` will be raised.
 You can also use the ``get`` method to handle missing-key queries.
-If the provided ``default`` argument is a string, a lookup will be performed.
+If the provided ``default`` argument is a string, it names a fallback key.
+If both keys are missing, ``get`` raises ``KeyError``.
 
 .. code-block:: pycon
 
@@ -143,6 +145,80 @@ You can also pass in an object or a list of objects at registry creation:
    @my_registry
    def baz():
        pass
+
+
+.. _Typed registries:
+
+Typed registries
+^^^^^^^^^^^^^^^^
+Use ``TypedRegistry[T]`` to check registrations and lookups against one type.
+A callable protocol can describe a handler's keyword arguments and return type.
+
+.. code-block:: python
+
+   from typing import Protocol
+
+   from autoregistry import TypedRegistry
+
+
+   class Reader(Protocol):
+       def __call__(self, path: str) -> int:
+           ...
+
+
+   readers = TypedRegistry[Reader]()
+
+
+   @readers(name="length", aliases="size")
+   def length(path: str) -> int:
+       return len(path)
+
+
+   reader = readers.get("size")  # Reader or None
+   if reader is not None:
+       assert reader(path="hello") == 5
+
+The decorator returns the original function. Type checkers expose it through
+the declared interface. To keep extra optional parameters visible on the
+original function, register it after its definition:
+
+.. code-block:: python
+
+   def count(path: str, *, offset: int = 0) -> int:
+       return len(path) + offset
+
+
+   readers["count"] = count
+   assert count(path="hello", offset=2) == 7
+
+Type checks are static. A typed registry stores a module as a single value
+and only looks up direct entries, so a query cannot descend into a registered
+object and return an unrelated type. Use ``RegistryDecorator`` for module
+discovery or :ref:`Key Splitting`.
+
+For a class registry, ``RegistryView`` gives an alias a read-only interface.
+This also helps type checkers distinguish key lookup from generic type
+arguments. The alias sees new subclasses as soon as they register.
+
+.. code-block:: python
+
+   from typing import Type
+
+   from autoregistry import Registry, RegistryView
+
+
+   class Parser(Registry):
+       pass
+
+
+   parsers: RegistryView[Type[Parser]] = Parser
+
+
+   class Text(Parser):
+       pass
+
+
+   assert parsers["text"] is Text
 
 
 Module
