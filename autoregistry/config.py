@@ -46,18 +46,14 @@ class RegistryConfig:
     # Require each subclass to define its registration key in its own body.
     key_attribute: Optional[str] = None
 
-    def __post_init__(self):
-        if self.regex:
-            self._regex_validator = re.compile(self.regex)
-        else:
-            self._regex_validator = None
+    def __post_init__(self) -> None:
+        self._regex_validator = re.compile(self.regex) if self.regex else None
 
-    def asdict(self):
+    def asdict(self) -> Dict[str, Any]:
         return asdict(self)
 
-    def copy(self):
-        obj = dataclasses.replace(self)
-        return obj
+    def copy(self) -> "RegistryConfig":
+        return dataclasses.replace(self)
 
     def update(self, new: Dict[str, Any]) -> None:
         for key, value in new.items():
@@ -66,7 +62,7 @@ class RegistryConfig:
             else:
                 raise TypeError(f"Unexpected configuration value {key}={value}")
 
-    def getitem(self, registry: dict, key: str) -> Any:
+    def getitem(self, registry: Dict[str, Any], key: str) -> Any:
         """Key/Value lookup with keysplitting and optional case-insensitivity."""
         keys = [key] if self.flat_keys else key_split(key)
         for key in keys:

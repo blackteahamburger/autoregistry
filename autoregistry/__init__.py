@@ -14,10 +14,18 @@ __all__ = [
     "RegistryDecorator",
     "RegistryError",
     "RegistryMeta",
+    "RegistryView",
+    "TypedRegistry",
     "InternalError",
 ]
 
-from ._registry import Registry, RegistryDecorator, RegistryMeta
+from ._registry import (
+    Registry,
+    RegistryDecorator,
+    RegistryMeta,
+    RegistryView,
+    TypedRegistry,
+)
 from .exceptions import (
     CannotDeriveNameError,
     CannotRegisterPythonBuiltInError,
