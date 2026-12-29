@@ -369,6 +369,13 @@ class MethodDescriptor:
             return MethodType(self.user_method, obj)
 
 
+class _ClassKeywords(ClassOptions, total=False):
+    name: Optional[str]
+    aliases: Optional[Iterable[str]]
+    skip: bool
+    base: bool
+
+
 class RegistryMeta(ABCMeta, _DictMixin):
     __registry__: _Registry
 
@@ -407,33 +414,62 @@ class RegistryMeta(ABCMeta, _DictMixin):
         def get(cls: Type[_T], key: str, default: Any = None) -> Any:
             ...
 
-    def __new__(
+        # Pyright skips positional-or-keyword parameters in class headers.
+        # https://github.com/microsoft/pyright/issues/12213
+        def __new__(
+            cls,
+            cls_name: str,
+            bases: Tuple[type, ...],
+            namespace: Dict[str, Any],
+            *args: Union[str, None, Iterable[str], bool],
+            **kwargs: Unpack[_ClassKeywords],
+        ) -> "RegistryMeta":
+            ...
+
+    else:
+
+        def __new__(
+            cls,
+            cls_name: str,
+            bases: Tuple[type, ...],
+            namespace: Dict[str, Any],
+            name: Union[str, None] = None,
+            aliases: Union[str, None, Iterable[str]] = None,
+            skip: bool = False,
+            base: bool = False,
+            **config: Unpack[ClassOptions],
+        ) -> "RegistryMeta":
+            """Create Class Constructor.
+
+            Parameters
+            ----------
+            name : str or None
+                Override the derived class name. A parent's ``key_attribute``
+                takes precedence over this override.
+            aliases : str or list or None
+                Additionally, register this class under these string(s).
+            skip : bool
+                Do **not** register this class to the appropriate registry(s).
+            base : bool
+                Mark this class as a base registry class.
+                Subclasses will not be registered to a base registry class.
+            """
+            return cls.__create(
+                cls_name, bases, namespace, name, aliases, skip, base, config
+            )
+
+    @classmethod
+    def __create(
         cls,
         cls_name: str,
         bases: Tuple[type, ...],
         namespace: Dict[str, Any],
-        *,
-        name: Union[str, None] = None,
-        aliases: Union[str, None, Iterable[str]] = None,
-        skip: bool = False,
-        base: bool = False,
-        **config: Unpack[ClassOptions],
+        name: Optional[str],
+        aliases: Optional[Iterable[str]],
+        skip: bool,
+        base: bool,
+        config: ClassOptions,
     ) -> "RegistryMeta":
-        """Create Class Constructor.
-
-        Parameters
-        ----------
-        name : str or None
-            Override the derived class name. A parent's ``key_attribute``
-            takes precedence over this override.
-        aliases : str or list or None
-            Additionally, register this class under these string(s).
-        skip : bool
-            Do **not** register this class to the appropriate registry(s).
-        base : bool
-            Mark this class as a base registry class.
-            Subclasses will not be registered to a base registry class.
-        """
         # Manipulate namespace instead of modifying attributes after calling __new__ so
         # that hooks like __init_subclass__ have appropriately set registry attributes.
         # Each subclass gets its own registry.
@@ -511,14 +547,6 @@ class Registry(metaclass=RegistryMeta, base=True):
     # intentionally *not* re-declared here: bare ``Callable`` annotations on the
     # class body shadow the metaclass methods and break class-level access under
     # pyright ("missing self/cls" on ``type[MyRegistry]``).
-    if TYPE_CHECKING:
-        # Bare Registry() builds a decorator. Subclasses can still provide
-        # their own constructor without inheriting a restrictive __new__.
-        def __init__(
-            self, objs: _Objects = None, /, **config: Unpack[DecoratorOptions]
-        ) -> None:
-            ...
-
     def __new__(cls: Type[_R], *args: Any, **kwargs: Any) -> _R:
         if cls is Registry:
             # A bare ``Registry()`` is being explicitly created for decorating.

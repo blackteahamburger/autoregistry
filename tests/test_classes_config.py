@@ -1,7 +1,7 @@
 import pytest
 from common import construct_pokemon_classes
 
-from autoregistry import InvalidNameError, Registry
+from autoregistry import InvalidNameError, Registry, RegistryMeta
 
 
 def test_typo():
@@ -338,3 +338,37 @@ def test_subclass_overrides_only_explicit_options():
 
         class Bad(Root):
             pass
+
+
+def test_metaclass_accepts_positional_registration_arguments():
+    class Parent(Registry):
+        pass
+
+    child = RegistryMeta.__new__(
+        RegistryMeta, "Child", (Parent,), {}, "key", ["alias"], False, False
+    )
+    assert Parent["key"] is Parent["alias"] is child
+    RegistryMeta.__new__(RegistryMeta, "Skipped", (Parent,), {}, "skip", skip=True)
+    assert "skip" not in Parent
+
+
+def test_forward_positional_arguments_from_a_custom_metaclass():
+    class Meta(RegistryMeta):
+        def __new__(cls, cls_name, bases, namespace):
+            return super().__new__(cls, cls_name, bases, namespace, "child")
+
+    class Parent(Registry):
+        pass
+
+    class Child(Parent, metaclass=Meta):
+        pass
+
+    assert Parent["child"] is Child
+
+
+def test_subclass_with_only_new():
+    class Custom(Registry):
+        def __new__(cls, code: int, *, label: str):
+            return super().__new__(cls)
+
+    assert isinstance(Custom(42, label="example"), Custom)

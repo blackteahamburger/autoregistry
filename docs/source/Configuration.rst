@@ -33,9 +33,11 @@ shared settings before you pass them to a registry. All keys are optional.
        pass
 
 
-Type checkers differ in how they validate class keywords, particularly with
-custom metaclasses. Annotating the settings separately also checks them in
-these cases.
+Use ``RegistryDecorator(...)`` for direct keyword checking. The shorthand
+``Registry(...)`` has a flexible constructor so subclasses can define their
+own ``__new__`` or ``__init__``. Pass a ``DecoratorOptions`` dictionary to check
+settings for the shorthand. Likewise, ``ClassOptions`` catches mistakes when
+a type checker skips class keywords for custom metaclasses.
 
 Configuring Inheritance
 ^^^^^^^^^^^^^^^^^^^^^^^
