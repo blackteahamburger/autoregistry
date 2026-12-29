@@ -52,3 +52,23 @@ def test_field_aliases_and_defaults() -> None:
     assert_type(recorder.label, str)
     assert_type(recorder.readings, list[float])
     Recorder()  # pyright: ignore
+
+
+class ConfiguredModel(BaseModel, extra="forbid", flat_keys=True, skip=True):
+    value: int
+
+
+assert_type(ConfiguredModel(value=1), ConfiguredModel)
+ConfiguredModel(value="x")  # pyright: ignore
+
+
+class BadRegistryOption(BaseModel, flat_keys="yes"):  # pyright: ignore
+    pass
+
+
+class BadModelOption(BaseModel, extra="invalid"):  # pyright: ignore
+    pass
+
+
+class UnknownOption(BaseModel, flat_key=True):  # pyright: ignore
+    pass

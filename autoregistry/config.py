@@ -1,7 +1,13 @@
 import dataclasses
 import re
 from dataclasses import asdict, dataclass
-from typing import Any, Callable, Dict, Optional, TypedDict, cast
+from typing import Any, Callable, Dict, Optional, cast
+
+# Match the TypedDict metaclass used by Pydantic's ConfigDict when installed.
+try:
+    from typing_extensions import TypedDict
+except ImportError:
+    from typing import TypedDict
 
 from .exceptions import InvalidNameError
 from .regex import hyphenate, key_split, to_snake_case

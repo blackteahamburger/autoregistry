@@ -2,12 +2,12 @@ import warnings
 from typing import TYPE_CHECKING, Any, Dict, Tuple, Type, cast
 
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import Field, PrivateAttr
+from pydantic import ConfigDict, Field, PrivateAttr
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
-from typing_extensions import dataclass_transform
+from typing_extensions import Unpack, dataclass_transform
 
-from ._registry import DICT_METHODS, Registry, RegistryMeta
+from ._registry import DICT_METHODS, Registry, RegistryMeta, _ClassKeywords
 
 if TYPE_CHECKING:
     # ``type(PydanticBaseModel)`` is opaque to static type checkers (mypy
@@ -37,17 +37,35 @@ def _remove_model_field(cls: Type[PydanticBaseModel], field_name: str) -> None:
         cls.__pydantic_fields__.pop(field_name, None)
 
 
+class _PydanticOptions(_ClassKeywords, ConfigDict, total=False):
+    """Class keywords for registry options and Pydantic model configuration."""
+
+
 # The combined metaclass needs the same keyword-only field semantics as Pydantic.
 @dataclass_transform(kw_only_default=True, field_specifiers=(Field, PrivateAttr))
 class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
     """Metaclass that combines Pydantic's ModelMetaclass with AutoRegistry's RegistryMeta."""
+
+    if TYPE_CHECKING:
+        # Match type.__init__ so dataclass_transform does not cause Pyright
+        # to synthesize a permissive __new__ for this metaclass.
+        # https://github.com/microsoft/pyright/issues/12214
+        def __init__(
+            self,
+            cls_name: str,
+            bases: Tuple[type, ...],
+            namespace: Dict[str, Any],
+            /,
+            **kwargs: Any,
+        ) -> None:
+            ...
 
     def __new__(
         mcs,  # noqa: N804
         cls_name: str,
         bases: Tuple[type, ...],
         namespace: Dict[str, Any],
-        **kwargs: Any,
+        **kwargs: Unpack[_PydanticOptions],
     ) -> Type["BaseModel"]:
         """
         Clean up DICT_METHODS from Pydantic model_fields.
