@@ -71,3 +71,23 @@ def test_custom_init_can_forward_fields() -> None:
             super().__init__(depth=depth, **data)
 
     assert_type(Probe(3).depth, int)
+
+
+class ConfiguredModel(BaseModel, extra="forbid", split_keys=False, skip=True):
+    value: int
+
+
+assert_type(ConfiguredModel(value=1), ConfiguredModel)
+ConfiguredModel(value="x")  # pyright: ignore
+
+
+class BadRegistryOption(BaseModel, split_keys="yes"):  # pyright: ignore
+    pass
+
+
+class BadModelOption(BaseModel, extra="invalid"):  # pyright: ignore
+    pass
+
+
+class UnknownOption(BaseModel, split_key=True):  # pyright: ignore
+    pass

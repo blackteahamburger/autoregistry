@@ -1,13 +1,13 @@
 import warnings
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Dict, Tuple, Type, cast
 
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import Field, PrivateAttr
+from pydantic import ConfigDict, Field, PrivateAttr
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
-from typing_extensions import dataclass_transform
+from typing_extensions import Unpack, dataclass_transform
 
-from ._registry import DICT_METHODS, Registry, RegistryMeta
+from ._registry import DICT_METHODS, Registry, RegistryMeta, _ClassKeywords
 
 if TYPE_CHECKING:
     # ``type(PydanticBaseModel)`` is opaque to static type checkers (mypy
@@ -35,6 +35,10 @@ def _remove_model_field(cls, field_name):
         cls.__pydantic_fields__.pop(field_name, None)
 
 
+class _PydanticOptions(_ClassKeywords, ConfigDict, total=False):
+    """Class keywords for registry options and Pydantic model configuration."""
+
+
 # mypy only honors ``dataclass_transform`` when it is referenced by its canonical
 # name, so this alias applies the transform for pyright while hiding it from mypy.
 # pydantic's mypy plugin only neutralizes the transform on pydantic's own
@@ -49,7 +53,27 @@ _pyright_dataclass_transform = dataclass_transform
 class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
     """Metaclass that combines Pydantic's ModelMetaclass with AutoRegistry's RegistryMeta."""
 
-    def __new__(mcs, cls_name, bases, namespace, **kwargs):  # noqa: N804
+    if TYPE_CHECKING:
+        # Match type.__init__ so dataclass_transform does not cause Pyright
+        # to synthesize a permissive __new__ for this metaclass.
+        # https://github.com/microsoft/pyright/issues/12214
+        def __init__(
+            self,
+            cls_name: str,
+            bases: Tuple[type, ...],
+            namespace: Dict[str, Any],
+            /,
+            **kwargs: Any,
+        ) -> None:
+            ...
+
+    def __new__(
+        mcs,  # noqa: N804
+        cls_name: str,
+        bases: Tuple[type, ...],
+        namespace: Dict[str, Any],
+        **kwargs: Unpack[_PydanticOptions],
+    ) -> Type["BaseModel"]:
         """
         Clean up DICT_METHODS from Pydantic model_fields.
 
@@ -89,7 +113,10 @@ class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
                     category=UserWarning,
                 )
             # Call parent metaclasses (Pydantic and Registry)
-            cls = super().__new__(mcs, cls_name, bases, namespace, **kwargs)
+            cls = cast(
+                Type["BaseModel"],
+                super().__new__(mcs, cls_name, bases, namespace, **kwargs),
+            )
 
         if not hasattr(cls, "model_fields"):  # pragma: no cover
             # Defensive: model_fields always exists in Pydantic v2

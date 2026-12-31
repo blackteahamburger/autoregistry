@@ -480,3 +480,16 @@ def test_key_attribute_class_variable():
 
     assert Document["plain"] is Text
     assert Text(content="hello").model_dump() == {"content": "hello"}
+
+
+def test_model_and_registry_options_together():
+    class Model(BaseModel, split_keys=False, extra="forbid"):
+        value: int
+
+    class Child(Model, name="test.child"):
+        pass
+
+    assert Model["test.child"] is Child
+    assert Child(value=1).value == 1
+    with pytest.raises(ValidationError):
+        Child.model_validate({"value": 1, "extra_field": True})
