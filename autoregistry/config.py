@@ -2,10 +2,17 @@ import dataclasses
 import re
 import sys
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, TypedDict
+from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, cast
 
 from .exceptions import InvalidNameError
 from .regex import hyphenate, key_split, to_snake_case
+
+# Pydantic's ConfigDict uses the backport's TypedDict metaclass.
+try:
+    from typing_extensions import TypedDict
+except ImportError:
+    from typing import TypedDict
+
 
 if sys.version_info >= (3, 11):
     from typing import Unpack as _Unpack
@@ -31,6 +38,21 @@ class EntryOptions(TypedDict, total=False):
     hyphen: bool
     transform: Optional[Callable[[str], str]]
     overwrite: bool
+
+
+class DecoratorOptions(EntryOptions, total=False):
+    """Additional options for module discovery and hierarchical lookup."""
+
+    recursive: bool
+    split_keys: bool
+
+
+class ClassOptions(DecoratorOptions, total=False):
+    """Inheritable options for class registries."""
+
+    register_self: bool
+    redirect: bool
+    key_attribute: Optional[str]
 
 
 @dataclass
@@ -72,26 +94,22 @@ class RegistryConfig:
     # Require each subclass to define its registration key in its own body.
     key_attribute: Optional[str] = None
 
-    def __post_init__(self):
-        if self.regex:
-            self._regex_validator = re.compile(self.regex)
-        else:
-            self._regex_validator = None
+    def __post_init__(self) -> None:
+        self._regex_validator = re.compile(self.regex) if self.regex else None
 
-    def asdict(self):
-        return asdict(self)
+    def asdict(self) -> ClassOptions:
+        return cast(ClassOptions, asdict(self))
 
-    def copy(self):
-        obj = dataclasses.replace(self)
-        return obj
+    def copy(self) -> "RegistryConfig":
+        return dataclasses.replace(self)
 
-    def update(self, new: Dict[str, Any]) -> None:
+    def update(self, new: ClassOptions) -> None:
         """Validate the changes and rebuild the regex before updating in place."""
         if new:
             updated = dataclasses.replace(self, **new)
             vars(self).update(vars(updated))
 
-    def getitem(self, registry: dict, key: str) -> Any:
+    def getitem(self, registry: Dict[str, Any], key: str) -> Any:
         """Key/Value lookup with keysplitting and optional case-insensitivity."""
         keys = key_split(key) if self.split_keys else [key]
         for key in keys:

@@ -250,7 +250,7 @@ def test_skipped_class_does_not_need_a_key():
 
 def test_key_attribute_rejected_for_decorator_registries():
     with pytest.raises(TypeError, match="key_attribute"):
-        RegistryDecorator(key_attribute="code")
+        RegistryDecorator(key_attribute="code")  # pyright: ignore[reportCallIssue]
 
     with pytest.raises(TypeError, match="key_attribute"):
         Registry(key_attribute="code")

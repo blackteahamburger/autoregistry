@@ -1,10 +1,16 @@
 import re
+from typing import get_type_hints
 
 import pytest
 
 import autoregistry
 from autoregistry._registry import _Registry
-from autoregistry.config import RegistryConfig
+from autoregistry.config import (
+    ClassOptions,
+    DecoratorOptions,
+    EntryOptions,
+    RegistryConfig,
+)
 from autoregistry.regex import key_split, to_snake_case
 
 
@@ -32,14 +38,30 @@ def test_registry_config_update():
 def test_registry_config_update_invalid_key():
     config = RegistryConfig()
     with pytest.raises(TypeError):
-        config.update({"suffix": "test", "not_valid_config_key": None})
+        config.update(
+            {
+                "suffix": "test",
+                "not_valid_config_key": None,  # pyright: ignore[reportArgumentType]
+            }
+        )
+
     assert config.suffix == ""
+
+
+def test_config_option_types_match_fields():
+    assert get_type_hints(ClassOptions) == get_type_hints(RegistryConfig)
+    assert set(get_type_hints(ClassOptions)) - set(
+        get_type_hints(DecoratorOptions)
+    ) == {"register_self", "redirect", "key_attribute"}
+    assert set(get_type_hints(DecoratorOptions)) - set(
+        get_type_hints(EntryOptions)
+    ) == {"recursive", "split_keys"}
 
 
 def test_registry_config_update_rejects_non_fields():
     config = RegistryConfig()
     with pytest.raises(TypeError):
-        config.update({"copy": None})
+        config.update({"copy": None})  # pyright: ignore[reportArgumentType]
     assert config.copy() == config
 
 
