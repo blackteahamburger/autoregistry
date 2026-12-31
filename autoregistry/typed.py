@@ -77,7 +77,9 @@ class TypedRegistry(_DictMixin, Generic[_T]):
         for key in config:
             if key not in EntryOptions.__annotations__:
                 raise TypeError(f"Unexpected TypedRegistry option {key!r}")
-        self.__registry__ = _Registry(RegistryConfig(split_keys=False, **config))
+        self.__registry__: _Registry = _Registry(
+            RegistryConfig(split_keys=False, **config)
+        )
 
     def __setitem__(self, key: str, value: _T) -> None:
         self.__registry__.register(value, name=key)

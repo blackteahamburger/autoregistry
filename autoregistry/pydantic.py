@@ -1,5 +1,5 @@
 import warnings
-from typing import TYPE_CHECKING, Any, Dict, Tuple, Type, cast
+from typing import TYPE_CHECKING, Any, Dict, Tuple, Type, TypeVar, cast
 
 from pydantic import BaseModel as PydanticBaseModel
 from pydantic import ConfigDict, Field, PrivateAttr
@@ -8,6 +8,8 @@ from pydantic_core import PydanticUndefined
 from typing_extensions import Unpack, dataclass_transform
 
 from ._registry import DICT_METHODS, Registry, RegistryMeta, _ClassKeywords
+
+_Model = TypeVar("_Model")
 
 if TYPE_CHECKING:
     # ``type(PydanticBaseModel)`` is opaque to static type checkers (mypy
@@ -144,25 +146,34 @@ class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
 
         return cls
 
-    def __call__(cls, *args, **kwargs):  # noqa: N805
-        """Create an instance and ensure Registry methods stay at class level.
+    if TYPE_CHECKING:
+        # Returning Any here would hide constructor checks for model fields.
+        def __call__(
+            cls: Type[_Model], *args: Any, **kwargs: Any  # noqa: N805
+        ) -> _Model:
+            ...
 
-        With proper field cleanup in __new__, DICT_METHODS should only appear in
-        instance __dict__ if the user explicitly defined them as fields. We only
-        remove DICT_METHODS that are callable (actual methods that leaked through),
-        not user field values.
-        """
-        instance = super().__call__(*args, **kwargs)
+    else:
 
-        # Remove any DICT_METHODS that are callable (methods that leaked through)
-        # Keep DICT_METHODS that are user-defined field values (not callable)
-        for method_name in DICT_METHODS:
-            value = instance.__dict__.get(method_name)
-            if value is not None and callable(value):  # pragma: no cover
-                # Safety net: __new__ should prevent this, but we double-check
-                instance.__dict__.pop(method_name, None)
+        def __call__(cls, *args, **kwargs):  # noqa: N805
+            """Create an instance and ensure Registry methods stay at class level.
 
-        return instance
+            With proper field cleanup in __new__, DICT_METHODS should only appear in
+            instance __dict__ if the user explicitly defined them as fields. We only
+            remove DICT_METHODS that are callable (actual methods that leaked through),
+            not user field values.
+            """
+            instance = super().__call__(*args, **kwargs)
+
+            # Remove any DICT_METHODS that are callable (methods that leaked through)
+            # Keep DICT_METHODS that are user-defined field values (not callable)
+            for method_name in DICT_METHODS:
+                value = instance.__dict__.get(method_name)
+                if value is not None and callable(value):  # pragma: no cover
+                    # Safety net: __new__ should prevent this, but we double-check
+                    instance.__dict__.pop(method_name, None)
+
+            return instance
 
 
 class BaseModel(

@@ -122,24 +122,26 @@ def _is_reimport(existing_obj: Any, new_obj: Any) -> bool:
     return existing_file == new_file
 
 
-class _Registry(dict):
+class _Registry(Dict[str, Any]):
     """Unified container object for __registry__."""
 
-    def __init__(self, config: RegistryConfig, name: str = "", base: bool = False):
+    def __init__(
+        self, config: RegistryConfig, name: str = "", base: bool = False
+    ) -> None:
         super().__init__()
         self.config = config
         self.name = name
         self.base = base
 
-        # These will be populated later
-        self._cls: Any = None
+        # Only a class registry has an owner.
+        self._cls: Optional[type] = None
 
     @property
-    def cls(self):
+    def cls(self) -> Optional[type]:
         return self._cls
 
     @cls.setter
-    def cls(self, new_cls: type):
+    def cls(self, new_cls: type) -> None:
         if self._cls is not None:
             self._rereference(self._cls, new_cls)
         self._cls = new_cls
@@ -157,14 +159,11 @@ class _Registry(dict):
 
     def walk_parent_registries(self) -> Generator["_Registry", None, None]:
         """Iterates over immediate parenting classes and returns their ``_Registry``."""
+        if self.cls is None:
+            return
         for parent_cls in self.cls.__bases__:
-            try:
-                parent_registry = parent_cls.__registry__
-            except AttributeError:
-                # Not a Registry object
-                continue
-
-            if parent_registry.base:
+            parent_registry = getattr(parent_cls, "__registry__", None)
+            if parent_registry is None or parent_registry.base:
                 # Never register to base registry classes (e.g. Registry, pydantic.BaseModel).
                 continue
 
@@ -194,7 +193,7 @@ class _Registry(dict):
         name: str = "",
         aliases: Union[str, None, Iterable[str]] = None,
         root: bool = False,
-    ):
+    ) -> None:
         """Register an object to a registry, subject to configuration.
 
         Parameters
@@ -283,7 +282,7 @@ class _DictMixin:
         # functions), so the value type is intentionally ``Any``.
         return self.__registry__.config.getitem(self.__registry__, key)
 
-    def __setitem__(self, key: str, value: Any):
+    def __setitem__(self, key: str, value: Any) -> None:
         if type(self) is RegistryDecorator:
             self.__registry__.register(value, key, root=True)
         else:
@@ -322,7 +321,7 @@ class _DictMixin:
         else:
             return default
 
-    def clear(self):
+    def clear(self) -> None:
         self.__registry__.clear()
 
 
@@ -501,7 +500,7 @@ class RegistryMeta(ABCMeta, _DictMixin):
 
             return new_cls
 
-    def __repr__(cls):
+    def __repr__(cls) -> str:
         try:
             return f"<{cls.__name__}: {list(cls.__registry__.keys())}>"
         except Exception:
@@ -515,7 +514,7 @@ class Registry(metaclass=RegistryMeta, base=True):
     # intentionally *not* re-declared here: bare ``Callable`` annotations on the
     # class body shadow the metaclass methods and break class-level access under
     # pyright ("missing self/cls" on ``type[MyRegistry]``).
-    def __new__(cls: Type[_R], *args, **kwargs) -> _R:
+    def __new__(cls: Type[_R], *args: Any, **kwargs: Any) -> _R:
         if cls is Registry:
             # A bare ``Registry()`` is being explicitly created for decorating.
             # At runtime this is a ``RegistryDecorator``; for typing purposes it
@@ -533,7 +532,9 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
 
     def __init__(
         self,
-        objs: Union[Callable, ModuleType, list, tuple, None] = None,
+        objs: Union[
+            Callable[..., Any], ModuleType, List[Any], Tuple[Any, ...], None
+        ] = None,
         /,
         **config: _Unpack[DecoratorOptions],
     ) -> None:
@@ -545,7 +546,7 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
             )
         # overwrite the registry data so its independent
         # of the Registry object.
-        self.__registry__ = _Registry(RegistryConfig(**config))
+        self.__registry__: _Registry = _Registry(RegistryConfig(**config))
 
         if objs is None:
             objs = []
@@ -648,5 +649,5 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
 
         return obj
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<Registry: {list(self.__registry__.keys())}>"
