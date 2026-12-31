@@ -1,6 +1,8 @@
 """Pyright checks for homogeneous registries and read-only class aliases."""
 
-from typing import Any, Optional, Protocol, Union, assert_type
+from typing import Any, Optional, Protocol, Tuple, Type, Union
+
+from typing_extensions import assert_type
 
 from autoregistry import Registry, RegistryDecorator, RegistryView, TypedRegistry
 from autoregistry.config import EntryOptions
@@ -29,7 +31,7 @@ async def test_handler_registry() -> None:
     assert_type(handlers.get("read", 0), Union[Handler, int])
     assert_type(next(iter(handlers.keys())), str)
     assert_type(next(iter(handlers.values())), Handler)
-    assert_type(next(handlers.items()), tuple[str, Handler])
+    assert_type(next(handlers.items()), Tuple[str, Handler])
     assert_type(await handlers["copy"](path="file"), int)
     assert_type(await upload(path="file"), int)
     await handlers["read"](other="file")  # pyright: ignore
@@ -75,11 +77,11 @@ def test_class_alias() -> None:
     class Reader(Registry):
         pass
 
-    readers: RegistryView[type[Reader]] = Reader
-    assert_type(readers["text"], type[Reader])
-    assert_type(readers.get("text"), Optional[type[Reader]])
-    assert_type(readers.get("text", "plain"), type[Reader])
-    assert_type(readers.get("text", None), Optional[type[Reader]])
+    readers: RegistryView[Type[Reader]] = Reader
+    assert_type(readers["text"], Type[Reader])
+    assert_type(readers.get("text"), Optional[Type[Reader]])
+    assert_type(readers.get("text", "plain"), Type[Reader])
+    assert_type(readers.get("text", None), Optional[Type[Reader]])
 
 
 def test_untyped_registry_still_allows_mixed_entries() -> None:
