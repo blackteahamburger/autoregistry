@@ -17,6 +17,7 @@ from typing import (
     Mapping,
     Optional,
     Tuple,
+    Type,
     TypeVar,
     Union,
     ValuesView,
@@ -361,13 +362,13 @@ class RegistryMeta(ABCMeta, _DictMixin):
         # runtime implementations are inherited from _DictMixin. Instance and
         # decorator registries (RegistryDecorator) keep the ``Any`` returns,
         # since those hold arbitrary callables.
-        def __getitem__(cls: "type[_T]", key: str) -> "type[_T]":
+        def __getitem__(cls: Type[_T], key: str) -> Type[_T]:
             ...
 
-        def values(cls: "type[_T]") -> "ValuesView[type[_T]]":
+        def values(cls: Type[_T]) -> ValuesView[Type[_T]]:
             ...
 
-        def items(cls: "type[_T]") -> "Generator[tuple[str, type[_T]], None, None]":
+        def items(cls: Type[_T]) -> Generator[Tuple[str, Type[_T]], None, None]:
             ...
 
         # A string default is a fallback key. Both lookups return a registered
@@ -376,18 +377,18 @@ class RegistryMeta(ABCMeta, _DictMixin):
         # ``_DictMixin.get`` (it binds ``type[_T]`` to ``type[Never]``), even
         # though the equivalent non-overloaded self-types above pass.
         @overload  # type: ignore[override]
-        def get(cls: "type[_T]", key: str) -> "Optional[type[_T]]":
+        def get(cls: Type[_T], key: str) -> Optional[Type[_T]]:
             ...
 
         @overload
-        def get(cls: "type[_T]", key: str, default: str) -> "type[_T]":
+        def get(cls: Type[_T], key: str, default: str) -> Type[_T]:
             ...
 
         @overload
-        def get(cls: "type[_T]", key: str, default: "_D") -> "Union[type[_T], _D]":
+        def get(cls: Type[_T], key: str, default: _D) -> Union[Type[_T], _D]:
             ...
 
-        def get(cls: "type[_T]", key: str, default: Any = None) -> Any:
+        def get(cls: Type[_T], key: str, default: Any = None) -> Any:
             ...
 
         # Pyright skips positional-or-keyword parameters in class headers.
@@ -514,7 +515,7 @@ class Registry(metaclass=RegistryMeta, base=True):
     # intentionally *not* re-declared here: bare ``Callable`` annotations on the
     # class body shadow the metaclass methods and break class-level access under
     # pyright ("missing self/cls" on ``type[MyRegistry]``).
-    def __new__(cls: "type[_R]", *args, **kwargs) -> "_R":
+    def __new__(cls: Type[_R], *args, **kwargs) -> _R:
         if cls is Registry:
             # A bare ``Registry()`` is being explicitly created for decorating.
             # At runtime this is a ``RegistryDecorator``; for typing purposes it
