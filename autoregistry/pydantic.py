@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING, Any, Dict, Tuple, Type, TypeVar, Union, cast
 from pydantic import BaseModel as PydanticBaseModel
 from pydantic import ConfigDict, Field, PrivateAttr
 from pydantic.fields import FieldInfo
-from pydantic.version import version_short
 from pydantic_core import PydanticUndefined
 from typing_extensions import Unpack, dataclass_transform
 
@@ -24,13 +23,6 @@ else:
     PydanticBaseModelMetaclass = type(PydanticBaseModel)
 
 
-def _model_fields(cls: Type[PydanticBaseModel]) -> Dict[str, FieldInfo]:
-    """Return the mutable field mapping exposed by the model class."""
-    # In 2.10.0 mypy sees only the instance property, even though the
-    # metaclass provides the same mapping on the class.
-    return cast(Dict[str, FieldInfo], cls.model_fields)
-
-
 class _PydanticOptions(_ClassKeywords, ConfigDict, total=False):
     """Class keywords for registry options and Pydantic model configuration."""
 
@@ -48,12 +40,6 @@ _pyright_dataclass_transform = dataclass_transform
 )
 class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
     """Metaclass that combines Pydantic's ModelMetaclass with AutoRegistry's RegistryMeta."""
-
-    if version_short() in {"2.8", "2.9"}:
-        # These versions infer a schema title with ``model and model.__name__``.
-        # An empty registry would give them the class itself instead of a string.
-        def __bool__(cls) -> bool:  # noqa: N805
-            return "__pydantic_core_schema__" not in vars(cls) or len(cls) > 0
 
     if TYPE_CHECKING:
         # Match type.__init__ so dataclass_transform does not cause Pyright
@@ -143,7 +129,7 @@ class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
             # Defensive: model_fields always exists in Pydantic v2
             return cls
 
-        fields = _model_fields(cls)
+        fields = cls.model_fields
         for method_name in DICT_METHODS:
             if method_name not in fields:
                 continue
@@ -219,7 +205,7 @@ if hasattr(BaseModel, "__annotations__"):
 
 if hasattr(BaseModel, "model_fields"):
     for method_name in DICT_METHODS:
-        _model_fields(BaseModel).pop(method_name, None)
+        BaseModel.model_fields.pop(method_name, None)
 
 
 __all__ = ["PydanticRegistryMeta", "BaseModel"]

@@ -1,8 +1,7 @@
 import pytest
 
 mypy_api = pytest.importorskip("mypy.api")
-pytest.importorskip("pydantic")
-from pydantic.version import version_short
+pydantic = pytest.importorskip("pydantic")
 
 SOURCE = """
 from typing import Dict
@@ -41,8 +40,8 @@ def test_pydantic_mypy_plugin_controls_model_constructors(tmp_path):
     """
     source = tmp_path / "models.py"
     program = SOURCE
-    if version_short() in {"2.8", "2.9", "2.10"}:
-        # Earlier versions of pydantic's plugin only recognize plain aliases.
+    if pydantic.VERSION.startswith("2.10."):
+        # The mypy plugin gained validation_alias support in Pydantic 2.11.
         program = program.replace("validation_alias=", "alias=")
     source.write_text(program)
     config = tmp_path / "mypy.ini"

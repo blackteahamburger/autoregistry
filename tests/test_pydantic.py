@@ -12,6 +12,24 @@ from pydantic import ValidationError
 from autoregistry.pydantic import BaseModel
 
 
+def test_empty_model_registry_has_a_title_and_remains_empty_after_rebuild():
+    class Parent(BaseModel):
+        value: int
+
+    assert not Parent
+    assert Parent.model_json_schema()["title"] == "Parent"
+    Parent.model_rebuild(force=True)
+    assert not Parent
+
+    class Child(Parent):
+        pass
+
+    assert Parent and not Child
+    assert Parent["child"] is Child
+    assert Child.model_json_schema()["title"] == "Child"
+    assert Child(value=1).value == 1
+
+
 def test_basic_usage():
     """Test basic BaseModel usage."""
 
@@ -493,24 +511,6 @@ def test_model_and_registry_options_together():
     assert Child(value=1).value == 1
     with pytest.raises(ValidationError):
         Child.model_validate({"value": 1, "extra_field": True})
-
-
-def test_empty_model_registry_has_a_title_and_remains_empty_after_rebuild():
-    class Parent(BaseModel):
-        value: int
-
-    assert not Parent
-    assert Parent.model_json_schema()["title"] == "Parent"
-    Parent.model_rebuild(force=True)
-    assert not Parent
-
-    class Child(Parent):
-        pass
-
-    assert Parent and not Child
-    assert Parent["child"] is Child
-    assert Child.model_json_schema()["title"] == "Child"
-    assert Child(value=1).value == 1
 
 
 def test_generic_parameterization_is_not_a_registration():
