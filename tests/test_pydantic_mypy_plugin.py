@@ -1,7 +1,8 @@
 import pytest
 
 mypy_api = pytest.importorskip("mypy.api")
-pytest.importorskip("pydantic.mypy")
+pytest.importorskip("pydantic")
+from pydantic.version import version_short
 
 SOURCE = """
 from typing import Dict
@@ -39,7 +40,11 @@ def test_pydantic_mypy_plugin_controls_model_constructors(tmp_path):
     constructor would replace the plugin's and reject these calls.
     """
     source = tmp_path / "models.py"
-    source.write_text(SOURCE)
+    program = SOURCE
+    if version_short() in {"2.8", "2.9", "2.10"}:
+        # Earlier versions of pydantic's plugin only recognize plain aliases.
+        program = program.replace("validation_alias=", "alias=")
+    source.write_text(program)
     config = tmp_path / "mypy.ini"
     config.write_text("[mypy]\nplugins = pydantic.mypy\nwarn_unused_ignores = True\n")
 

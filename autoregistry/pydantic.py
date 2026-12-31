@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel as PydanticBaseModel
 from pydantic import Field, PrivateAttr
 from pydantic.fields import FieldInfo
+from pydantic.version import version_short
 from pydantic_core import PydanticUndefined
 from typing_extensions import dataclass_transform
 
@@ -48,6 +49,12 @@ _pyright_dataclass_transform = dataclass_transform
 )
 class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
     """Metaclass that combines Pydantic's ModelMetaclass with AutoRegistry's RegistryMeta."""
+
+    if version_short() in {"2.8", "2.9"}:
+        # These versions infer a schema title with ``model and model.__name__``.
+        # An empty registry would give them the class itself instead of a string.
+        def __bool__(cls) -> bool:  # noqa: N805
+            return "__pydantic_core_schema__" not in vars(cls) or len(cls) > 0
 
     def __new__(mcs, cls_name, bases, namespace, **kwargs):  # noqa: N804
         """

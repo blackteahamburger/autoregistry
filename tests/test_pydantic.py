@@ -480,3 +480,21 @@ def test_key_attribute_class_variable():
 
     assert Document["plain"] is Text
     assert Text(content="hello").model_dump() == {"content": "hello"}
+
+
+def test_empty_model_registry_has_a_title_and_remains_empty_after_rebuild():
+    class Parent(BaseModel):
+        value: int
+
+    assert not Parent
+    assert Parent.model_json_schema()["title"] == "Parent"
+    Parent.model_rebuild(force=True)
+    assert not Parent
+
+    class Child(Parent):
+        pass
+
+    assert Parent and not Child
+    assert Parent["child"] is Child
+    assert Child.model_json_schema()["title"] == "Child"
+    assert Child(value=1).value == 1
