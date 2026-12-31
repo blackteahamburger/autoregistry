@@ -1,6 +1,6 @@
 """Check configuration keywords and reusable option dictionaries with Pyright."""
 
-from typing import Self, assert_type
+from typing_extensions import Self, assert_type
 
 from autoregistry import Registry, RegistryDecorator, RegistryMeta
 from autoregistry.config import (

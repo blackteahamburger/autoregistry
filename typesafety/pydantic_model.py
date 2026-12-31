@@ -6,9 +6,10 @@ self-type overrides on ``RegistryMeta`` survive the combined
 ``PydanticRegistryMeta`` metaclass.
 """
 
-from typing import Any, Generic, Optional, TypeVar, assert_type
+from typing import Any, Dict, Generic, List, Optional, Type, TypeVar
 
 from pydantic import Field, PrivateAttr
+from typing_extensions import assert_type
 
 from autoregistry.pydantic import BaseModel
 
@@ -22,16 +23,16 @@ class Thermometer(Sensor):
 
 
 def test_class_mode_lookup_returns_subclass_type() -> None:
-    assert_type(Sensor["thermometer"], type[Sensor])
+    assert_type(Sensor["thermometer"], Type[Sensor])
     assert_type(Sensor["thermometer"](reading=1.5), Sensor)
-    assert_type(Sensor.get("thermometer"), Optional[type[Sensor]])
-    assert_type(Sensor.get("missing", "thermometer"), type[Sensor])
+    assert_type(Sensor.get("thermometer"), Optional[Type[Sensor]])
+    assert_type(Sensor.get("missing", "thermometer"), Type[Sensor])
 
 
 def test_iteration_is_typed() -> None:
     for name, cls in Sensor.items():
         assert_type(name, str)
-        assert_type(cls, type[Sensor])
+        assert_type(cls, Type[Sensor])
 
 
 def test_pydantic_fields_stay_typed() -> None:
@@ -46,18 +47,18 @@ def test_pydantic_fields_stay_typed() -> None:
 def test_field_aliases_and_defaults() -> None:
     class Recorder(BaseModel):
         label: str = Field(alias="name")
-        readings: list[float] = Field(default_factory=list)
+        readings: List[float] = Field(default_factory=list)
 
     recorder = Recorder(name="air")
     assert_type(recorder.label, str)
-    assert_type(recorder.readings, list[float])
+    assert_type(recorder.readings, List[float])
     Recorder()  # pyright: ignore
 
 
 def test_private_attributes_are_not_constructor_arguments() -> None:
     class Cache(BaseModel):
         size: int
-        _entries: dict[str, int] = PrivateAttr()
+        _entries: Dict[str, int] = PrivateAttr()
 
     Cache(size=1)
     Cache(size=1, _entries={})  # pyright: ignore
@@ -106,5 +107,5 @@ class IntBox(Box[int]):
 
 assert_type(Box[int](value=42).value, int)
 assert_type(IntBox(value=1).value, int)
-assert_type(IntBox["child"], type[IntBox])
+assert_type(IntBox["child"], Type[IntBox])
 IntBox(value="bad")  # pyright: ignore

@@ -10,12 +10,13 @@ disappears.
 A bare ``# pyright: ignore`` (no rule code) is used intentionally: the rule name
 for that diagnostic varies across pyright versions.
 
-``assert_type`` is imported from ``typing`` (3.11+) rather than
-``typing_extensions``: this module is only ever analyzed by pyright (pytest does
-not collect it), so the import is never executed and needs no runtime backport.
+Use ``typing_extensions`` for assertions so pyright can also check this suite
+when the project interpreter predates Python 3.11.
 """
 
-from typing import Any, Iterable, Optional, Union, assert_type, cast
+from typing import Any, Iterable, Optional, Type, Union, cast
+
+from typing_extensions import assert_type
 
 from autoregistry import Registry, RegistryDecorator
 
@@ -37,17 +38,17 @@ def test_bare_registry_is_registry() -> None:
 def test_class_mode_lookup_returns_subclass_type() -> None:
     # Class-mode lookups report the registry's own type (registered values are
     # subclasses), so the result is callable and yields an instance.
-    assert_type(Foo["bar"], type[Foo])
+    assert_type(Foo["bar"], Type[Foo])
     assert_type(Foo["bar"](), Foo)
 
 
 def test_class_mode_get_mirrors_getitem() -> None:
     # ``get`` follows the same self-type rule as ``__getitem__``: registered
     # values are subclasses of the registry class.
-    assert_type(Foo.get("bar"), Optional[type[Foo]])
-    assert_type(Foo.get("bar", 5), Union[type[Foo], int])
+    assert_type(Foo.get("bar"), Optional[Type[Foo]])
+    assert_type(Foo.get("bar", 5), Union[Type[Foo], int])
     # A string default names a fallback key. Either lookup returns a class.
-    assert_type(Foo.get("bar", "fallback"), type[Foo])
+    assert_type(Foo.get("bar", "fallback"), Type[Foo])
 
 
 def test_decorator_interface_via_cast() -> None:
@@ -139,5 +140,5 @@ def test_class_key_attribute_preserves_lookup_type() -> None:
     class Text(Document):
         kind = "plain"
 
-    assert_type(Document["plain"], type[Document])
-    assert_type(Document.get("plain"), Optional[type[Document]])
+    assert_type(Document["plain"], Type[Document])
+    assert_type(Document.get("plain"), Optional[Type[Document]])
