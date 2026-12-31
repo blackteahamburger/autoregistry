@@ -24,18 +24,11 @@ else:
     PydanticBaseModelMetaclass = type(PydanticBaseModel)
 
 
-def _update_model_field(cls, field_name, field_info):
-    """Update both model_fields and __pydantic_fields__ with given FieldInfo."""
-    cls.model_fields[field_name] = field_info
-    if hasattr(cls, "__pydantic_fields__"):
-        cls.__pydantic_fields__[field_name] = field_info
-
-
-def _remove_model_field(cls, field_name):
-    """Remove field from both model_fields and __pydantic_fields__."""
-    cls.model_fields.pop(field_name, None)
-    if hasattr(cls, "__pydantic_fields__"):
-        cls.__pydantic_fields__.pop(field_name, None)
+def _model_fields(cls: Type[PydanticBaseModel]) -> Dict[str, FieldInfo]:
+    """Return the mutable field mapping exposed by the model class."""
+    # In 2.10.0 mypy sees only the instance property, even though the
+    # metaclass provides the same mapping on the class.
+    return cast(Dict[str, FieldInfo], cls.model_fields)
 
 
 class _PydanticOptions(_ClassKeywords, ConfigDict, total=False):
@@ -150,21 +143,19 @@ class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
             # Defensive: model_fields always exists in Pydantic v2
             return cls
 
-        # Clean up DICT_METHODS in model_fields
+        fields = _model_fields(cls)
         for method_name in DICT_METHODS:
-            if method_name not in cls.model_fields:
+            if method_name not in fields:
                 continue
 
             if method_name in user_annotations:
                 # User-defined field: recreate with correct type and default
-                field_info = FieldInfo(
+                fields[method_name] = FieldInfo(
                     annotation=user_annotations[method_name],
                     default=user_defaults.get(method_name, PydanticUndefined),
                 )
-                _update_model_field(cls, method_name, field_info)
             else:
-                # Not user-defined
-                _remove_model_field(cls, method_name)
+                del fields[method_name]
 
         # Rebuild Pydantic's core schema with corrected fields
         if hasattr(cls, "model_rebuild"):
@@ -228,7 +219,7 @@ if hasattr(BaseModel, "__annotations__"):
 
 if hasattr(BaseModel, "model_fields"):
     for method_name in DICT_METHODS:
-        BaseModel.model_fields.pop(method_name, None)
+        _model_fields(BaseModel).pop(method_name, None)
 
 
 __all__ = ["PydanticRegistryMeta", "BaseModel"]
