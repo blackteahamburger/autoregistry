@@ -1,7 +1,6 @@
 Overview
 ========
-Use ``Registry`` for class hierarchies or collections of different types.
-For entries with a shared interface, see :ref:`Typed registries`.
+Use ``Registry`` for classes and decorators, or ``TypedRegistry`` for entries of a single type.
 
 .. code-block:: python
 
@@ -61,8 +60,7 @@ Unlike a dictionary, the queries are, by default, case-insensitive:
 
 If an unregistered string is queried, a ``KeyError`` will be raised.
 You can also use the ``get`` method to handle missing-key queries.
-If the provided ``default`` argument is a string, it names a fallback key.
-If both keys are missing, ``get`` raises ``KeyError``.
+If the provided ``default`` argument is a string, a lookup will be performed.
 
 .. code-block:: pycon
 
@@ -147,80 +145,47 @@ You can also pass in an object or a list of objects at registry creation:
        pass
 
 
-.. _Typed registries:
-
 Typed registries
 ^^^^^^^^^^^^^^^^
-Use ``TypedRegistry[T]`` to check registrations and lookups against one type.
-A callable protocol can describe a handler's keyword arguments and return type.
+
+Use ``TypedRegistry[T]`` to check registrations and lookups against a shared
+type. For example, a callable protocol can specify the keyword arguments
+accepted by each handler.
 
 .. code-block:: python
 
    from typing import Protocol
 
-   from autoregistry import TypedRegistry
+   from autoregistry import RegistryView, TypedRegistry
 
 
-   class Reader(Protocol):
-       def __call__(self, path: str) -> int:
-           ...
+   class Handler(Protocol):
+       def __call__(self, path: str) -> int: ...
 
 
-   readers = TypedRegistry[Reader]()
+   handlers = TypedRegistry[Handler]()
 
 
-   @readers(name="length", aliases="size")
-   def length(path: str) -> int:
+   @handlers(name="example.org")
+   def size(path: str) -> int:
        return len(path)
 
 
-   reader = readers.get("size")  # Reader or None
-   if reader is not None:
-       assert reader(path="hello") == 5
-
-The decorator returns the original function. Type checkers expose it through
-the declared interface. To keep extra optional parameters visible on the
-original function, register it after its definition:
-
-.. code-block:: python
-
-   def count(path: str, *, offset: int = 0) -> int:
-       return len(path) + offset
+   def run(registry: RegistryView[Handler]) -> int:
+       return registry["example.org"](path="file")
 
 
-   readers["count"] = count
-   assert count(path="hello", offset=2) == 7
+   assert run(handlers) == 4
 
-Type checks are static. A typed registry stores a module as a single value
-and treats each name as one key, including dots and slashes. For example,
-``readers["example.org/text"]`` looks up that exact path without descending
-into a stored object. The usual ``case_sensitive`` setting still applies.
-Use ``RegistryDecorator`` for module discovery or :ref:`Key Splitting`.
+A type checker verifies the entries. At runtime, the registry stores the
+original objects. A module counts as one entry and dots and slashes are
+always literal parts of a key. A string default passed to ``get`` names a
+fallback key, just as in ``Registry``.
 
-For a class registry, ``RegistryView`` gives an alias a read-only interface.
-This also helps type checkers distinguish key lookup from generic type
-arguments. The alias sees new subclasses as soon as they register.
-
-.. code-block:: python
-
-   from typing import Type
-
-   from autoregistry import Registry, RegistryView
-
-
-   class Parser(Registry):
-       pass
-
-
-   parsers: RegistryView[Type[Parser]] = Parser
-
-
-   class Text(Parser):
-       pass
-
-
-   assert parsers["text"] is Text
-
+``RegistryView[T]`` exposes the lookup methods to type checkers without
+exposing registration or ``clear``. It also accepts class registries, for
+example ``RegistryView[Type[Pokemon]]``. Passing a registry through this
+interface does not copy or freeze it.
 
 Module
 ^^^^^^

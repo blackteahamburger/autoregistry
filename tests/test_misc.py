@@ -55,27 +55,34 @@ def test_config_option_types_match_fields():
     ) == {"register_self", "redirect", "key_attribute"}
     assert set(get_type_hints(DecoratorOptions)) - set(
         get_type_hints(EntryOptions)
-    ) == {"recursive", "flat_keys"}
+    ) == {"recursive", "split_keys"}
 
 
-def test_update_rejects_non_fields():
+def test_registry_config_update_rejects_non_fields():
     config = RegistryConfig()
     with pytest.raises(TypeError):
         config.update({"copy": None})  # pyright: ignore[reportArgumentType]
     assert config.copy() == config
 
 
-def test_update_recompiles_regex_atomically():
+def test_registry_config_update_regex():
     config = RegistryConfig(regex="^A")
     config.update({"regex": "^B"})
-    with pytest.raises(re.error):
-        config.update({"regex": "["})
-    assert config.regex == "^B"
     assert config.format("Beta") == "beta"
     with pytest.raises(autoregistry.InvalidNameError):
         config.format("Alpha")
+
     config.update({"regex": ""})
     assert config.format("Alpha") == "alpha"
+
+
+def test_registry_config_update_invalid_regex():
+    config = RegistryConfig(regex="^A")
+    with pytest.raises(re.error):
+        config.update({"regex": "["})
+    assert config.regex == "^A"
+    with pytest.raises(autoregistry.InvalidNameError):
+        config.format("Beta")
 
 
 def test_registry_config_cannot_derive_name():

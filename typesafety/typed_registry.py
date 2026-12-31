@@ -3,6 +3,7 @@
 from typing import Any, Optional, Protocol, Union, assert_type
 
 from autoregistry import Registry, RegistryDecorator, RegistryView, TypedRegistry
+from autoregistry.config import EntryOptions
 
 
 class Handler(Protocol):
@@ -62,7 +63,12 @@ async def test_handler_registry() -> None:
 
 def test_read_only_interface(handlers: RegistryView[Handler]) -> None:
     assert_type(handlers["read"], Handler)
+    assert_type(handlers.get("x", None), Optional[Handler])
+    assert_type(handlers.get("x", "y"), Handler)
+    assert_type(next(iter(handlers.values())), Handler)
+    _wider: RegistryView[object] = handlers
     handlers.clear()  # pyright: ignore
+    handlers["copy"] = handlers["read"]  # pyright: ignore
 
 
 def test_class_alias() -> None:
@@ -73,6 +79,7 @@ def test_class_alias() -> None:
     assert_type(readers["text"], type[Reader])
     assert_type(readers.get("text"), Optional[type[Reader]])
     assert_type(readers.get("text", "plain"), type[Reader])
+    assert_type(readers.get("text", None), Optional[type[Reader]])
 
 
 def test_untyped_registry_still_allows_mixed_entries() -> None:
@@ -88,3 +95,14 @@ def test_optional_entry() -> None:
     assert_type(counts["empty"], Optional[int])
     assert_type(counts.get("missing", "empty"), Optional[int])
     counts["wrong"] = "0"  # pyright: ignore
+
+
+def test_entry_options() -> None:
+    options: EntryOptions = {"case_sensitive": True, "transform": str.lower}
+    TypedRegistry[int](**options)
+    TypedRegistry[int](transform=lambda name: name.upper(), overwrite=True)
+    TypedRegistry[int](split_keys=False)  # pyright: ignore
+    TypedRegistry[int](recursive=True)  # pyright: ignore
+    TypedRegistry[int](key_attribute="id")  # pyright: ignore
+    TypedRegistry[int](prefix=1)  # pyright: ignore
+    TypedRegistry[int](transform=len)  # pyright: ignore

@@ -5,7 +5,7 @@ import pytest
 pydantic = pytest.importorskip("pydantic")
 
 from abc import abstractmethod
-from typing import ClassVar, Dict, List
+from typing import ClassVar, Dict, Generic, List, TypeVar
 
 from pydantic import ValidationError
 
@@ -483,7 +483,7 @@ def test_key_attribute_class_variable():
 
 
 def test_model_and_registry_options_together():
-    class Model(BaseModel, flat_keys=True, extra="forbid"):
+    class Model(BaseModel, split_keys=False, extra="forbid"):
         value: int
 
     class Child(Model, name="test.child"):
@@ -493,3 +493,41 @@ def test_model_and_registry_options_together():
     assert Child(value=1).value == 1
     with pytest.raises(ValidationError):
         Child.model_validate({"value": 1, "extra_field": True})
+
+
+def test_empty_model_registry_has_a_title_and_remains_empty_after_rebuild():
+    class Parent(BaseModel):
+        value: int
+
+    assert not Parent
+    assert Parent.model_json_schema()["title"] == "Parent"
+    Parent.model_rebuild(force=True)
+    assert not Parent
+
+    class Child(Parent):
+        pass
+
+    assert Parent and not Child
+    assert Parent["child"] is Child
+    assert Child.model_json_schema()["title"] == "Child"
+    assert Child(value=1).value == 1
+
+
+def test_generic_parameterization_is_not_a_registration():
+    item_type = TypeVar("item_type")
+
+    class Box(BaseModel, Generic[item_type], key_attribute="code"):
+        code: ClassVar[str]
+        value: item_type
+
+    assert Box[int](value=1).value == 1
+    assert Box[str](value="s").value == "s"
+    assert not Box
+
+    class Count(Box[int]):
+        code = "count"
+
+    assert Box["count"] is Box[int]["count"] is Count
+    assert list(Box) == ["count"]
+    with pytest.raises(ValidationError):
+        Count.model_validate({"value": "not an integer"})

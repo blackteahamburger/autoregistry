@@ -1,13 +1,16 @@
 import warnings
-from typing import TYPE_CHECKING, Any, Dict, Tuple, Type, cast
+from typing import TYPE_CHECKING, Any, Dict, Tuple, Type, TypeVar, Union, cast
 
 from pydantic import BaseModel as PydanticBaseModel
 from pydantic import ConfigDict, Field, PrivateAttr
 from pydantic.fields import FieldInfo
+from pydantic.version import version_short
 from pydantic_core import PydanticUndefined
 from typing_extensions import Unpack, dataclass_transform
 
 from ._registry import DICT_METHODS, Registry, RegistryMeta, _ClassKeywords
+
+_Model = TypeVar("_Model")
 
 if TYPE_CHECKING:
     # ``type(PydanticBaseModel)`` is opaque to static type checkers (mypy
@@ -21,16 +24,14 @@ else:
     PydanticBaseModelMetaclass = type(PydanticBaseModel)
 
 
-def _update_model_field(
-    cls: Type[PydanticBaseModel], field_name: str, field_info: FieldInfo
-) -> None:
+def _update_model_field(cls, field_name, field_info):
     """Update both model_fields and __pydantic_fields__ with given FieldInfo."""
     cls.model_fields[field_name] = field_info
     if hasattr(cls, "__pydantic_fields__"):
         cls.__pydantic_fields__[field_name] = field_info
 
 
-def _remove_model_field(cls: Type[PydanticBaseModel], field_name: str) -> None:
+def _remove_model_field(cls, field_name):
     """Remove field from both model_fields and __pydantic_fields__."""
     cls.model_fields.pop(field_name, None)
     if hasattr(cls, "__pydantic_fields__"):
@@ -41,10 +42,25 @@ class _PydanticOptions(_ClassKeywords, ConfigDict, total=False):
     """Class keywords for registry options and Pydantic model configuration."""
 
 
-# The combined metaclass needs the same keyword-only field semantics as Pydantic.
-@dataclass_transform(kw_only_default=True, field_specifiers=(Field, PrivateAttr))
+# mypy only honors ``dataclass_transform`` when it is referenced by its canonical
+# name, so this alias applies the transform for pyright while hiding it from mypy.
+# pydantic's mypy plugin only neutralizes the transform on pydantic's own
+# ``ModelMetaclass``; one visible on a subclass would override the plugin's
+# constructor and reject valid calls (``validation_alias``, ``extra="allow"``, ...).
+_pyright_dataclass_transform = dataclass_transform
+
+
+@_pyright_dataclass_transform(
+    kw_only_default=True, field_specifiers=(Field, PrivateAttr)
+)
 class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
     """Metaclass that combines Pydantic's ModelMetaclass with AutoRegistry's RegistryMeta."""
+
+    if version_short() in {"2.8", "2.9"}:
+        # These versions infer a schema title with ``model and model.__name__``.
+        # An empty registry would give them the class itself instead of a string.
+        def __bool__(cls) -> bool:  # noqa: N805
+            return "__pydantic_core_schema__" not in vars(cls) or len(cls) > 0
 
     if TYPE_CHECKING:
         # Match type.__init__ so dataclass_transform does not cause Pyright
@@ -59,6 +75,19 @@ class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
             **kwargs: Any,
         ) -> None:
             ...
+
+        def __getitem__(
+            cls: Type[_Model], key: Union[str, type, Tuple[type, ...]]  # noqa: N805
+        ) -> Type[_Model]:
+            ...
+
+    else:
+
+        def __getitem__(cls, key):  # noqa: N805
+            # Metaclass subscripting precedes a model's __class_getitem__.
+            if isinstance(key, str):
+                return super().__getitem__(key)
+            return cls.__class_getitem__(key)
 
     def __new__(
         mcs,  # noqa: N804
@@ -78,9 +107,14 @@ class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
         explicitly defined a field with that name (in which case we keep it
         but fix the annotation to use the user's type, not the method type).
         """
+        # Pydantic creates a temporary subclass for Model[T]. Only explicit
+        # subclasses should appear in the registry.
+        if kwargs.get("__pydantic_generic_metadata__") is not None:
+            kwargs["skip"] = True
+            kwargs["name"] = cls_name
+
         # Save user's explicit field annotations and default values before super().__new__()
         # (RegistryMeta will wrap defaults in MethodDescriptor, so we need originals)
-        user_annotations: Dict[str, Any]
         if "__annotate_func__" in namespace:
             # Python 3.14+ (PEP 649): annotations are lazily evaluated via __annotate_func__
             try:
@@ -138,10 +172,16 @@ class PydanticRegistryMeta(PydanticBaseModelMetaclass, RegistryMeta):
 
         return cls
 
-    # Let type checkers see the constructor generated for each model.
-    if not TYPE_CHECKING:
+    if TYPE_CHECKING:
+        # Returning Any here would hide constructor checks for model fields.
+        def __call__(
+            cls: Type[_Model], *args: Any, **kwargs: Any  # noqa: N805
+        ) -> _Model:
+            ...
 
-        def __call__(cls, *args: Any, **kwargs: Any) -> Any:  # noqa: N805
+    else:
+
+        def __call__(cls, *args, **kwargs):  # noqa: N805
             """Create an instance and ensure Registry methods stay at class level.
 
             With proper field cleanup in __new__, DICT_METHODS should only appear in
@@ -166,9 +206,16 @@ class BaseModel(
     PydanticBaseModel,
     Registry,
     metaclass=PydanticRegistryMeta,
-    base=True,
+    base=True,  # type: ignore[call-arg]
 ):
     """Base class combining Pydantic's BaseModel with AutoRegistry."""
+
+    if TYPE_CHECKING:
+        # The metaclass's ``dataclass_transform`` would otherwise synthesize a
+        # field-less ``__init__`` here, rejecting ``super().__init__(**data)``
+        # calls from subclasses that define their own ``__init__``.
+        def __init__(self, /, **data: Any) -> None:
+            ...
 
 
 # Remove DICT_METHODS from autoregistry's BaseModel's annotations and model_fields.

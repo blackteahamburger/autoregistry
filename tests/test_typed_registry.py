@@ -123,6 +123,7 @@ def test_registration_does_not_compare_values():
 
 
 def test_public_annotations_are_resolvable():
+    assert "config" in get_type_hints(TypedRegistry.__init__)
     for interface in (TypedRegistry, RegistryView):
         for name in ("keys", "items", "values"):
             assert "return" in get_type_hints(getattr(interface, name))
@@ -144,8 +145,8 @@ def test_literal_keys_and_aliases():
 @pytest.mark.parametrize(
     "options",
     [
-        {"flat_keys": True},
-        {"flat_keys": False},
+        {"split_keys": True},
+        {"split_keys": False},
         {"recursive": False},
         {"register_self": True},
         {"redirect": False},

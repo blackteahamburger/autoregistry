@@ -19,13 +19,7 @@ __all__ = [
     "InternalError",
 ]
 
-from ._registry import (
-    Registry,
-    RegistryDecorator,
-    RegistryMeta,
-    RegistryView,
-    TypedRegistry,
-)
+from ._registry import Registry, RegistryDecorator, RegistryMeta
 from .exceptions import (
     CannotDeriveNameError,
     CannotRegisterPythonBuiltInError,
@@ -35,3 +29,4 @@ from .exceptions import (
     ModuleAliasError,
     RegistryError,
 )
+from .typed import RegistryView, TypedRegistry

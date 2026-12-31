@@ -6,9 +6,9 @@ self-type overrides on ``RegistryMeta`` survive the combined
 ``PydanticRegistryMeta`` metaclass.
 """
 
-from typing import Optional, assert_type
+from typing import Any, Generic, Optional, TypeVar, assert_type
 
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 from autoregistry.pydantic import BaseModel
 
@@ -54,7 +54,26 @@ def test_field_aliases_and_defaults() -> None:
     Recorder()  # pyright: ignore
 
 
-class ConfiguredModel(BaseModel, extra="forbid", flat_keys=True, skip=True):
+def test_private_attributes_are_not_constructor_arguments() -> None:
+    class Cache(BaseModel):
+        size: int
+        _entries: dict[str, int] = PrivateAttr()
+
+    Cache(size=1)
+    Cache(size=1, _entries={})  # pyright: ignore
+
+
+def test_custom_init_can_forward_fields() -> None:
+    class Probe(BaseModel):
+        depth: int
+
+        def __init__(self, depth: int, **data: Any) -> None:
+            super().__init__(depth=depth, **data)
+
+    assert_type(Probe(3).depth, int)
+
+
+class ConfiguredModel(BaseModel, extra="forbid", split_keys=False, skip=True):
     value: int
 
 
@@ -62,7 +81,7 @@ assert_type(ConfiguredModel(value=1), ConfiguredModel)
 ConfiguredModel(value="x")  # pyright: ignore
 
 
-class BadRegistryOption(BaseModel, flat_keys="yes"):  # pyright: ignore
+class BadRegistryOption(BaseModel, split_keys="yes"):  # pyright: ignore
     pass
 
 
@@ -70,5 +89,22 @@ class BadModelOption(BaseModel, extra="invalid"):  # pyright: ignore
     pass
 
 
-class UnknownOption(BaseModel, flat_key=True):  # pyright: ignore
+class UnknownOption(BaseModel, split_key=True):  # pyright: ignore
     pass
+
+
+T = TypeVar("T")
+
+
+class Box(BaseModel, Generic[T]):
+    value: T
+
+
+class IntBox(Box[int]):
+    pass
+
+
+assert_type(Box[int](value=42).value, int)
+assert_type(IntBox(value=1).value, int)
+assert_type(IntBox["child"], type[IntBox])
+IntBox(value="bad")  # pyright: ignore

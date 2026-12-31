@@ -2,26 +2,18 @@
 
 from typing import Self, assert_type
 
-from autoregistry import Registry, RegistryDecorator, RegistryMeta, TypedRegistry
+from autoregistry import Registry, RegistryDecorator, RegistryMeta
 from autoregistry.config import (
     ClassOptions,
     DecoratorOptions,
-    EntryOptions,
     RegistryConfig,
 )
 
-entries: EntryOptions = {"case_sensitive": True, "transform": str.lower}
-TypedRegistry[int](**entries)
-TypedRegistry[int](transform=lambda name: name.upper(), overwrite=True)
-TypedRegistry[int](flat_keys=True)  # pyright: ignore
-TypedRegistry[int](recursive=True)  # pyright: ignore
-TypedRegistry[int](key_attribute="id")  # pyright: ignore
-TypedRegistry[int](prefix=1)  # pyright: ignore
-TypedRegistry[int](transform=len)  # pyright: ignore
-
-decorator: DecoratorOptions = {"recursive": False, "flat_keys": True}
+decorator: DecoratorOptions = {"recursive": False, "split_keys": False}
 RegistryDecorator(**decorator)
 Registry(**decorator)
+RegistryDecorator(key_attribute="name")  # pyright: ignore
+RegistryDecorator(split_keys="no")  # pyright: ignore
 RegistryDecorator(redirect=False)  # pyright: ignore
 RegistryDecorator(case_sensitive="no")  # pyright: ignore
 RegistryDecorator(register_self=True)  # pyright: ignore
@@ -63,7 +55,7 @@ class BadValue(Registry, recursive="no"):  # pyright: ignore
     pass
 
 
-class BadOption(Registry, flat_key=True):  # pyright: ignore
+class BadOption(Registry, split_key=True):  # pyright: ignore
     pass
 
 

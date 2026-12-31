@@ -1,8 +1,6 @@
 import inspect
 import os
-import sys
 from abc import ABCMeta
-from dataclasses import replace
 from functools import partial
 from inspect import ismodule
 from pathlib import Path
@@ -13,14 +11,11 @@ from typing import (
     Callable,
     Dict,
     Generator,
-    Generic,
     Iterable,
     KeysView,
     List,
     Mapping,
     Optional,
-    Protocol,
-    Set,
     Tuple,
     Type,
     TypeVar,
@@ -33,11 +28,8 @@ from typing import (
 _R = TypeVar("_R", bound="Registry")
 _T = TypeVar("_T")
 _D = TypeVar("_D")
-_T_co = TypeVar("_T_co", covariant=True)
-_MISSING = object()
-_Objects = Union[Callable[..., Any], ModuleType, List[Any], Tuple[Any, ...], None]
 
-from .config import ClassOptions, DecoratorOptions, EntryOptions, RegistryConfig
+from .config import ClassOptions, DecoratorOptions, RegistryConfig, _Unpack
 from .exceptions import (
     CannotDeriveNameError,
     CannotRegisterPythonBuiltInError,
@@ -46,17 +38,6 @@ from .exceptions import (
     ModuleAliasError,
     RegistryError,
 )
-
-if sys.version_info >= (3, 11):
-    from typing import Unpack
-elif TYPE_CHECKING:
-    from typing_extensions import Unpack
-else:
-    # Keep runtime annotation inspection available without a backport.
-    class Unpack:
-        def __class_getitem__(cls, options: type) -> Any:
-            return Any
-
 
 DICT_METHODS = (
     "__getitem__",
@@ -73,9 +54,14 @@ DICT_METHODS = (
 )
 
 
-def _attribute_key(namespace: Mapping[str, Any], attribute: str) -> str:
+def _attribute_key(namespace: Mapping[str, Any], attribute: str, owner: str) -> str:
     """Read the key from this class body without falling back to a base class."""
-    key = namespace[attribute]
+    try:
+        key = namespace[attribute]
+    except KeyError:
+        raise CannotDeriveNameError(
+            f'{owner} must define "{attribute}" in its own class body.'
+        ) from None
     if not isinstance(key, str) or not key:
         raise InvalidNameError(f"{attribute} must be a non-empty string")
     return key
@@ -147,7 +133,7 @@ class _Registry(Dict[str, Any]):
         self.name = name
         self.base = base
 
-        # Only class registries are assigned an owning class.
+        # Only a class registry has an owner.
         self._cls: Optional[type] = None
 
     @property
@@ -186,7 +172,7 @@ class _Registry(Dict[str, Any]):
     def _registration_targets(self, root: bool) -> Generator["_Registry", None, None]:
         """Visit each receiving registry once, including shared ancestors."""
         pending: List[_Registry] = [self]
-        seen: Set[int] = set()
+        seen = set()
         while pending:
             registry = pending.pop()
             if id(registry) in seen:
@@ -240,44 +226,32 @@ class _Registry(Dict[str, Any]):
             aliases = list(aliases) if aliases is not None else []
 
         # Check the whole hierarchy before changing any registry.
-        targets = list(self._registration_targets(root))
-        # Apply each parent's case policy to literal keys, including in mixed
-        # hierarchies. Preserve legacy explicit names when neither option is used.
-        literal_keys = any(
-            target.config.flat_keys or target.config.key_attribute is not None
-            for target in targets
-        )
-        pending: List[Tuple[_Registry, List[str]]] = []
-        for registry in targets:
-            # Only class registries have a class to skip. A decorator
-            # registry can store None under an explicit key.
-            if (
-                registry.cls is None
-                or obj is not registry.cls
-                or registry.config.register_self
-            ):
-                keys = registry._registration_keys(obj, name, aliases, literal_keys)
-                pending.append((registry, keys))
+        pending = [
+            (registry, registry._registration_keys(obj, name, aliases))
+            for registry in self._registration_targets(root)
+            # A decorator registry has no owning class to skip.
+            if registry.cls is None
+            or obj is not registry.cls
+            or registry.config.register_self
+        ]
 
         if not pending:
             # A root class still validates its name and aliases without a parent.
-            self._registration_keys(obj, name, aliases, literal_keys)
+            self._registration_keys(obj, name, aliases)
 
         for registry, keys in pending:
             for key in keys:
                 registry[key] = obj
 
-    def _registration_keys(
-        self, obj: object, name: str, aliases: List[str], literal_keys: bool
-    ) -> List[str]:
+    def _registration_keys(self, obj: Any, name: str, aliases: List[str]) -> List[str]:
         """Check the name and aliases against this registry's configuration."""
-        # A second parent may require a different attribute than the first.
         config = self.config
+        # Each receiving registry reads its own attribute; parents may differ.
         attribute = config.key_attribute
         if attribute is not None and obj is not self.cls:
-            name = _attribute_key(vars(obj), attribute)
+            name = _attribute_key(vars(obj), attribute, obj.__name__)
 
-        if literal_keys and not config.case_sensitive:
+        if not config.case_sensitive:
             name = name.lower()
             aliases = [alias.lower() for alias in aliases]
 
@@ -287,7 +261,7 @@ class _Registry(Dict[str, Any]):
         # A redundant alias for the primary name is allowed.
         keys = aliases if name in aliases else [name, *aliases]
         for key in keys:
-            if not config.flat_keys and ("." in key or "/" in key):
+            if config.split_keys and ("." in key or "/" in key):
                 raise InvalidNameError(f'Key "{key}" cannot contain "." or "/".')
             if (
                 not config.overwrite
@@ -356,11 +330,11 @@ class MethodDescriptor:
     Non-data-descriptor that dispatches depending if it was called from a Class or an instance.
     """
 
-    def __init__(self, user_method: Any, registry_method: Callable[..., Any]) -> None:
+    def __init__(self, user_method, registry_method):
         self.user_method = user_method
         self.registry_method = registry_method
 
-    def __get__(self, obj: object, objtype: type) -> MethodType:
+    def __get__(self, obj, objtype):
         if obj is None:
             # invoked from class
             return MethodType(self.registry_method, objtype)
@@ -396,11 +370,13 @@ class RegistryMeta(ABCMeta, _DictMixin):
         def items(cls: Type[_T]) -> Generator[Tuple[str, Type[_T]], None, None]:
             ...
 
-        # ``get`` mirrors ``__getitem__``: class-mode lookups yield registered
-        # subclasses. A ``str`` default is itself looked up at runtime (fallback
-        # key), so a successful call always returns a registered class.
-        @overload
-        def get(cls: Type[_T], key: str, default: None = None) -> Optional[Type[_T]]:
+        # A string default is a fallback key. Both lookups return a registered
+        # subclass, and missing both keys raises KeyError.
+        # mypy rejects the ``cls``-typed overloads as an override of
+        # ``_DictMixin.get`` (it binds ``type[_T]`` to ``type[Never]``), even
+        # though the equivalent non-overloaded self-types above pass.
+        @overload  # type: ignore[override]
+        def get(cls: Type[_T], key: str) -> Optional[Type[_T]]:
             ...
 
         @overload
@@ -422,7 +398,7 @@ class RegistryMeta(ABCMeta, _DictMixin):
             bases: Tuple[type, ...],
             namespace: Dict[str, Any],
             *args: Union[str, None, Iterable[str], bool],
-            **kwargs: Unpack[_ClassKeywords],
+            **config: _Unpack[_ClassKeywords],
         ) -> "RegistryMeta":
             ...
 
@@ -437,7 +413,7 @@ class RegistryMeta(ABCMeta, _DictMixin):
             aliases: Union[str, None, Iterable[str]] = None,
             skip: bool = False,
             base: bool = False,
-            **config: Unpack[ClassOptions],
+            **config: _Unpack[ClassOptions],
         ) -> "RegistryMeta":
             """Create Class Constructor.
 
@@ -454,84 +430,75 @@ class RegistryMeta(ABCMeta, _DictMixin):
                 Mark this class as a base registry class.
                 Subclasses will not be registered to a base registry class.
             """
-            return cls.__create(
-                cls_name, bases, namespace, name, aliases, skip, base, config
+            # Manipulate namespace instead of modifying attributes after calling __new__ so
+            # that hooks like __init_subclass__ have appropriately set registry attributes.
+            # Each subclass gets its own registry.
+
+            # Copy the nearest parent config
+            if "__registry__" in namespace:
+                # Some class construction libraries, like ``attrs``, will recreate a class.
+                # In these situations, the old-class will have it's attributes (like the __registry__
+                # object) passed in via the ``namespace``.
+                new_cls = super().__new__(cls, cls_name, bases, namespace)
+                new_cls.__registry__.cls = new_cls
+
+                return new_cls
+            else:
+                for parent_cls in bases:
+                    try:
+                        registry_config = parent_cls.__registry__.config.copy()
+                        break
+                    except AttributeError:
+                        pass
+                else:
+                    # No parent config, create a new one from scratch.
+                    namespace["__registry__"] = _Registry(
+                        RegistryConfig(**config), base=base
+                    )
+                    new_cls = super().__new__(cls, cls_name, bases, namespace)
+                    return new_cls
+
+            # Derive registry name before updating registry config, since a classes own name is
+            # subject to it's parents configuration, not its own.
+            # A missing attribute is reported during registration, so classes that
+            # are never registered (``skip=True``, children of a base class) are exempt.
+            key_attribute = registry_config.key_attribute
+            if key_attribute is not None and key_attribute in namespace:
+                name = _attribute_key(namespace, key_attribute, cls_name)
+            registry_name = registry_config.format(cls_name) if name is None else name
+
+            registry_config.update(config)
+
+            namespace["__registry__"] = _Registry(
+                registry_config, name=registry_name, base=base
             )
 
-    @classmethod
-    def __create(
-        cls,
-        cls_name: str,
-        bases: Tuple[type, ...],
-        namespace: Dict[str, Any],
-        name: Optional[str],
-        aliases: Optional[Iterable[str]],
-        skip: bool,
-        base: bool,
-        config: ClassOptions,
-    ) -> "RegistryMeta":
-        # Manipulate namespace instead of modifying attributes after calling __new__ so
-        # that hooks like __init_subclass__ have appropriately set registry attributes.
-        # Each subclass gets its own registry.
+            if namespace["__registry__"].config.redirect:
+                for method_name in DICT_METHODS:
+                    if method_name in namespace and not isinstance(
+                        namespace[method_name], (staticmethod, classmethod)
+                    ):
+                        namespace[method_name] = MethodDescriptor(
+                            namespace[method_name], getattr(cls, method_name)
+                        )
 
-        if "__registry__" in namespace:
-            # Some class construction libraries, like ``attrs``, will recreate a class.
-            # In these situations, the old-class will have it's attributes (like the __registry__
-            # object) passed in via the ``namespace``.
+            # We cannot defer class creation any further.
+            # This will call hooks like __init_subclass__
             new_cls = super().__new__(cls, cls_name, bases, namespace)
             new_cls.__registry__.cls = new_cls
 
-            return new_cls
-        else:
-            for parent_cls in bases:
-                parent_registry = getattr(parent_cls, "__registry__", None)
-                if parent_registry is not None:
-                    parent_config = parent_registry.config
-                    break
-            else:
-                # No parent config, create a new one from scratch.
-                namespace["__registry__"] = _Registry(
-                    RegistryConfig(**config), base=base
-                )
-                new_cls = super().__new__(cls, cls_name, bases, namespace)
+            if skip:
                 return new_cls
 
-        # Use the parent's rules for this class and apply overrides to its children.
-        if parent_config.key_attribute is not None:
-            name = _attribute_key(namespace, parent_config.key_attribute)
-        registry_name = parent_config.format(cls_name) if name is None else name
-        registry_config = replace(parent_config, **config)
+            # Register to parent(s)
+            new_cls.__registry__.register(
+                new_cls,
+                name=new_cls.__registry__.name,
+                aliases=aliases,
+                root=True,  # Always register to direct parents
+            )
 
-        namespace["__registry__"] = _Registry(
-            registry_config, name=registry_name, base=base
-        )
-
-        if namespace["__registry__"].config.redirect:
-            for method_name in DICT_METHODS:
-                if method_name in namespace and not isinstance(
-                    namespace[method_name], (staticmethod, classmethod)
-                ):
-                    namespace[method_name] = MethodDescriptor(
-                        namespace[method_name], getattr(cls, method_name)
-                    )
-
-        # We cannot defer class creation any further.
-        # This will call hooks like __init_subclass__
-        new_cls = super().__new__(cls, cls_name, bases, namespace)
-        new_cls.__registry__.cls = new_cls
-
-        if skip:
             return new_cls
-
-        # Register to parent(s)
-        new_cls.__registry__.register(
-            new_cls,
-            name=new_cls.__registry__.name,
-            aliases=aliases,
-            root=True,  # Always register to direct parents
-        )
-
-        return new_cls
 
     def __repr__(cls) -> str:
         try:
@@ -557,7 +524,7 @@ class Registry(metaclass=RegistryMeta, base=True):
             return cast("_R", object.__new__(RegistryDecorator))
         else:
             # Registry is being subclassed
-            return object.__new__(cls)
+            return cast("_R", object.__new__(cls))
 
 
 class RegistryDecorator(Registry, _DictMixin, skip=True):
@@ -565,19 +532,28 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
 
     def __init__(
         self,
-        objs: _Objects = None,
+        objs: Union[
+            Callable[..., Any], ModuleType, List[Any], Tuple[Any, ...], None
+        ] = None,
         /,
-        **config: Unpack[DecoratorOptions],
+        **config: _Unpack[DecoratorOptions],
     ) -> None:
         """Create a Registry for decorating."""
-        # Each decorator has an independent registry.
+        if config.get("key_attribute") is not None:
+            raise TypeError(
+                "key_attribute reads a key from a class body, so it is only "
+                "supported on Registry classes."
+            )
+        # overwrite the registry data so its independent
+        # of the Registry object.
         self.__registry__: _Registry = _Registry(RegistryConfig(**config))
 
         if objs is None:
-            return
-        if not isinstance(objs, (tuple, list)):
+            objs = []
+        elif not isinstance(objs, (tuple, list)):
             objs = [objs]
-        for obj in cast(Iterable[object], objs):
+
+        for obj in objs:
             self(obj)
 
     # Decorating returns the registered object unchanged, so report ``_T``
@@ -626,6 +602,12 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
         if aliases:
             raise ModuleAliasError
 
+        if not config.split_keys and config.recursive:
+            raise TypeError(
+                "split_keys=False cannot be combined with recursive module registration: "
+                "submodules are addressed with dotted keys. Set recursive=False."
+            )
+
         try:
             obj_file = obj.__file__
         except AttributeError:
@@ -656,8 +638,8 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
                     # Only traverse direct submodules
                     continue
 
-                subregistry = RegistryDecorator()
-                subregistry.__registry__.config = config.copy()
+                options: DecoratorOptions = config.asdict()
+                subregistry = RegistryDecorator(**options)
                 subregistry(handle)
                 name = subregistry.__registry__.config.format(elem_name)
                 self(subregistry, name=name)
@@ -669,120 +651,3 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
 
     def __repr__(self) -> str:
         return f"<Registry: {list(self.__registry__.keys())}>"
-
-
-class RegistryView(Protocol[_T_co]):
-    """Read-only interface for querying a registry through a typed alias."""
-
-    def __getitem__(self, key: str) -> _T_co:
-        ...
-
-    @overload
-    def get(self, key: str, default: None = None) -> Optional[_T_co]:
-        ...
-
-    @overload
-    def get(self, key: str, default: str) -> _T_co:
-        ...
-
-    @overload
-    def get(self, key: str, default: _D) -> Union[_T_co, _D]:
-        ...
-
-    def keys(self) -> KeysView[str]:
-        ...
-
-    def values(self) -> ValuesView[_T_co]:
-        ...
-
-    def items(self) -> Generator[Tuple[str, _T_co], None, None]:
-        ...
-
-    def __iter__(self) -> Generator[str, None, None]:
-        ...
-
-    def __len__(self) -> int:
-        ...
-
-    def __contains__(self, key: str) -> bool:
-        ...
-
-
-class TypedRegistry(_DictMixin, Generic[_T]):
-    """Register values of a single declared type under individual keys.
-
-    Lookups only return registered values. Modules are entries in their own
-    right, and a lookup never descends into a value. Use RegistryDecorator
-    for module discovery or hierarchical lookups.
-    """
-
-    def __init__(self, **config: Unpack[EntryOptions]) -> None:
-        """Always treat the entire name, including dots and slashes, as one key."""
-        for key in config:
-            if key not in EntryOptions.__annotations__:
-                raise TypeError(f"Unexpected TypedRegistry option {key!r}")
-        self.__registry__: _Registry = _Registry(
-            RegistryConfig(flat_keys=True, **config)
-        )
-
-    def __setitem__(self, key: str, value: _T) -> None:
-        self.__registry__.register(value, name=key)
-
-    @overload
-    def __call__(
-        self,
-        obj: _T,
-        /,
-        *,
-        name: str = "",
-        aliases: Optional[Iterable[str]] = None,
-    ) -> _T:
-        ...
-
-    @overload
-    def __call__(
-        self, /, *, name: str = "", aliases: Optional[Iterable[str]] = None
-    ) -> Callable[[_T], _T]:
-        ...
-
-    def __call__(
-        self,
-        obj: object = _MISSING,
-        /,
-        *,
-        name: str = "",
-        aliases: Optional[Iterable[str]] = None,
-    ) -> object:
-        """Register one entry, or return a decorator when no entry is supplied."""
-        if obj is _MISSING:
-            return partial(self.__call__, name=name, aliases=aliases)
-
-        self.__registry__.register(obj, name=name, aliases=aliases)
-        return obj
-
-    if TYPE_CHECKING:
-        # The implementations from _DictMixin work unchanged. Only their
-        # return types differ from the heterogeneous RegistryDecorator.
-        def __getitem__(self, key: str) -> _T:
-            ...
-
-        def values(self) -> ValuesView[_T]:
-            ...
-
-        def items(self) -> Generator[Tuple[str, _T], None, None]:
-            ...
-
-        @overload
-        def get(self, key: str, default: None = None) -> Optional[_T]:
-            ...
-
-        @overload
-        def get(self, key: str, default: str) -> _T:
-            ...
-
-        @overload
-        def get(self, key: str, default: _D) -> Union[_T, _D]:
-            ...
-
-        def get(self, key: str, default: Any = None) -> Any:
-            ...

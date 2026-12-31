@@ -1,16 +1,28 @@
 import dataclasses
 import re
+import sys
 from dataclasses import asdict, dataclass
-from typing import Any, Callable, Dict, Optional, cast
+from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, cast
 
-# Match the TypedDict metaclass used by Pydantic's ConfigDict when installed.
+from .exceptions import InvalidNameError
+from .regex import hyphenate, key_split, to_snake_case
+
+# Pydantic's ConfigDict uses the backport's TypedDict metaclass.
 try:
     from typing_extensions import TypedDict
 except ImportError:
     from typing import TypedDict
 
-from .exceptions import InvalidNameError
-from .regex import hyphenate, key_split, to_snake_case
+
+if sys.version_info >= (3, 11):
+    from typing import Unpack as _Unpack
+elif TYPE_CHECKING:
+    from typing_extensions import Unpack as _Unpack
+else:
+    # Keep runtime annotation inspection available without a backport.
+    class _Unpack:
+        def __class_getitem__(cls, options: type) -> Any:
+            return Any
 
 
 class EntryOptions(TypedDict, total=False):
@@ -32,7 +44,7 @@ class DecoratorOptions(EntryOptions, total=False):
     """Additional options for module discovery and hierarchical lookup."""
 
     recursive: bool
-    flat_keys: bool
+    split_keys: bool
 
 
 class ClassOptions(DecoratorOptions, total=False):
@@ -76,8 +88,8 @@ class RegistryConfig:
     # Redirect vanilla methods that would collide with the dict-like interface.
     redirect: bool = True
 
-    # Treat dots and slashes as literal characters in keys.
-    flat_keys: bool = False
+    # Split lookup keys on dots and slashes; if False, they are literal characters.
+    split_keys: bool = True
 
     # Require each subclass to define its registration key in its own body.
     key_attribute: Optional[str] = None
@@ -92,13 +104,14 @@ class RegistryConfig:
         return dataclasses.replace(self)
 
     def update(self, new: ClassOptions) -> None:
-        """Validate field names and rebuild derived state before applying changes."""
-        updated = dataclasses.replace(self, **new)
-        vars(self).update(vars(updated))
+        """Validate the changes and rebuild the regex before updating in place."""
+        if new:
+            updated = dataclasses.replace(self, **new)
+            vars(self).update(vars(updated))
 
     def getitem(self, registry: Dict[str, Any], key: str) -> Any:
         """Key/Value lookup with keysplitting and optional case-insensitivity."""
-        keys = [key] if self.flat_keys else key_split(key)
+        keys = key_split(key) if self.split_keys else [key]
         for key in keys:
             if not self.case_sensitive:
                 key = key.lower()
