@@ -85,6 +85,51 @@ By default, ``.`` and ``/`` separate path components. Use ``split_keys=False`` t
 When a parent specifies ``key_attribute``, the attribute takes precedence over
 ``name``. Extra aliases still work.
 
+.. _entry-protection:
+
+Protecting a registration
+-------------------------
+Like ``aliases``, the keywords ``removable`` and ``replaceable`` apply to a
+single registration. Both default to ``True`` and respect the registry's
+``allow_removal`` and ``overwrite`` settings.
+
+* ``removable=False`` reserves the name and its aliases. Even if a later
+  registration replaces the value, the reserved keys must remain present.
+  Removing a group that includes a reserved key or clearing the registry
+  raises ``RegistryError`` without removing any entries.
+* ``replaceable=False`` blocks direct replacement of the name and aliases,
+  even on re-import or with ``overwrite=True``. If removal is allowed,
+  unregistering the entry frees its keys for reuse.
+
+Class registrations use these settings in each receiving registry.
+Subclasses do not inherit the settings.
+
+.. code-block:: python
+
+   from autoregistry import Registry
+
+
+   class Parser(Registry):
+       pass
+
+
+   class Text(Parser, removable=False, replaceable=False):
+       pass
+
+
+   class Plugin(Text):
+       pass
+
+
+   Parser.unregister("plugin")
+   assert Parser["text"] is Text
+
+For decorator registries, pass these keywords when registering an
+individual entry. Module discovery registers multiple entries and rejects
+non-default values before adding any of them. Subclasses overriding
+``RegistryDecorator.__call__`` should accept both keywords and forward
+them to the base implementation.
+
 Inheritance
 -----------
 
@@ -508,8 +553,8 @@ overwrite: bool = False
 -----------------------
 If ``overwrite=False``, attempting to register an object that would overwrite
 an existing registered item would result in a ``KeyCollisionError``.
-If ``overwrite=True``, then the previous entry will be overwritten and no
-exception will be raised.
+If ``overwrite=True``, a new registration can replace an existing entry.
+Replacing a key registered with ``replaceable=False`` always raises ``KeyCollisionError``.
 
 .. code-block:: python
 

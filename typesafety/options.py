@@ -27,7 +27,7 @@ config.update({"suffix": 123})  # pyright: ignore
 assert_type(config.asdict(), ClassOptions)
 
 
-class Plugin(Registry, **options):
+class Plugin(Registry, removable=False, replaceable=False, **options):
     pass
 
 
@@ -64,4 +64,12 @@ class MetaBase(metaclass=RegistryMeta, register_self=True, redirect=False):
 
 
 class BadMeta(metaclass=RegistryMeta, aliases=1):  # pyright: ignore
+    pass
+
+
+class InvalidRemoval(Registry, removable="no"):  # pyright: ignore
+    pass
+
+
+class InvalidReplacement(Registry, replaceable=1):  # pyright: ignore
     pass

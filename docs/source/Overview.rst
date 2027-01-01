@@ -184,7 +184,9 @@ always literal parts of a key. A string default passed to ``get`` names a
 fallback key, just as in ``Registry``.
 
 Use ``TypedRegistry[Handler](allow_removal=False)`` to accept new handlers
-while preventing ``unregister()`` and ``clear()`` at runtime.
+while preventing ``unregister()`` and ``clear()`` at runtime. To reserve
+only selected entries, use ``handlers(size, name="builtin", removable=False,
+replaceable=False)`` or pass the same keywords to the decorator.
 
 ``RegistryView[T]`` exposes the lookup methods to type checkers without
 exposing registration, ``unregister`` or ``clear``. It also accepts class registries, for
@@ -248,6 +250,33 @@ the registry you call it on. For example, a subclass registered in both a
 parent and a grandparent remains available in the parent after removal from
 the grandparent. To remove a nested entry, call
 ``registry["group"].unregister("item")`` on the nested registry itself.
+
+
+Protecting built-in entries
+---------------------------
+Set ``removable=False`` and ``replaceable=False`` on a built-in registration
+to keep its implementation available while plugins come and go.
+
+.. code-block:: python
+
+   from autoregistry import RegistryDecorator
+
+   handlers = RegistryDecorator()
+
+
+   @handlers(name="text", aliases=["txt"], removable=False, replaceable=False)
+   def text(data):
+       return data.decode()
+
+
+   handlers(bytes, name="plugin")
+   handlers.unregister("plugin")
+   assert handlers["text"] is handlers["txt"] is text
+
+Use either option independently. For example, a registry with
+``overwrite=True`` can keep a name available with ``removable=False``
+while allowing a plugin to replace its implementation. See
+:ref:`entry-protection` for how these options interact with aliases.
 
 
 .. _abstract base class: https://docs.python.org/3/library/abc.html

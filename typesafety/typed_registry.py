@@ -19,7 +19,7 @@ async def test_handler_registry() -> None:
     async def upload(path: str) -> int:
         return len(path)
 
-    @handlers(name="read", aliases="download")
+    @handlers(name="read", aliases="download", replaceable=False)
     async def download(path: str) -> int:
         return len(path)
 
@@ -103,6 +103,11 @@ def test_optional_entry() -> None:
 
 
 def test_entry_options() -> None:
+    entries = TypedRegistry[int]()
+    assert_type(entries(1, name="id", removable=False, replaceable=False), int)
+    entries(1, name="id", removable="no")  # pyright: ignore
+    entries(name="id", replaceable=1)  # pyright: ignore
+    TypedRegistry[int](removable=False)  # pyright: ignore
     options: EntryOptions = {"case_sensitive": True, "transform": str.lower}
     TypedRegistry[int](**options)
     TypedRegistry[int](allow_removal=False)

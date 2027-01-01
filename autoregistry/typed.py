@@ -92,12 +92,20 @@ class TypedRegistry(_DictMixin, Generic[_T]):
         *,
         name: str = "",
         aliases: Optional[Iterable[str]] = None,
+        removable: bool = True,
+        replaceable: bool = True,
     ) -> _T:
         ...
 
     @overload
     def __call__(
-        self, /, *, name: str = "", aliases: Optional[Iterable[str]] = None
+        self,
+        /,
+        *,
+        name: str = "",
+        aliases: Optional[Iterable[str]] = None,
+        removable: bool = True,
+        replaceable: bool = True,
     ) -> Callable[[_T], _T]:
         ...
 
@@ -108,12 +116,23 @@ class TypedRegistry(_DictMixin, Generic[_T]):
         *,
         name: str = "",
         aliases: Optional[Iterable[str]] = None,
+        removable: bool = True,
+        replaceable: bool = True,
     ) -> object:
         """Register one entry, or return a decorator when no entry is supplied."""
         if obj is _MISSING:
-            return partial(self.__call__, name=name, aliases=aliases)
+            decorator = partial(self.__call__, name=name, aliases=aliases)
+            if removable and replaceable:
+                return decorator
+            return partial(decorator, removable=removable, replaceable=replaceable)
 
-        self.__registry__.register(obj, name=name, aliases=aliases)
+        self.__registry__.register(
+            obj,
+            name=name,
+            aliases=aliases,
+            removable=removable,
+            replaceable=replaceable,
+        )
         return obj
 
     if TYPE_CHECKING:

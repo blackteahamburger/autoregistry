@@ -19,7 +19,7 @@ from tempfile import TemporaryDirectory
 
 import pytest
 
-from autoregistry import KeyCollisionError
+from autoregistry import KeyCollisionError, RegistryDecorator
 from autoregistry._registry import _is_reimport
 
 
@@ -166,6 +166,23 @@ def test_is_reimport_lambdas_same_scope():
 # ------------------------------------------------------------------------------
 # Tests for reimport behavior in Registry
 # ------------------------------------------------------------------------------
+
+
+def test_reimport_cannot_replace_a_protected_entry(tmp_path):
+    source = tmp_path / "plugin.py"
+    source.write_text("def handler(): pass")
+    registry = RegistryDecorator()
+    try:
+        original = load_module_from_file(source, "protected_v1").handler
+        other = load_module_from_file(source, "protected_v2").handler
+        assert _is_reimport(original, other)
+        registry(original, replaceable=False)
+        with pytest.raises(KeyCollisionError):
+            registry(other)
+        assert registry["handler"] is original
+    finally:
+        sys.modules.pop("protected_v1", None)
+        sys.modules.pop("protected_v2", None)
 
 
 def test_reimport_same_file_succeeds():

@@ -80,6 +80,36 @@ def test_disabling_removal_protects_typed_entries_and_aliases():
     assert entries["file.host"] == entries["mirror/1"] == 1
 
 
+def test_protected_typed_value_and_ordinary_entry():
+    entries = TypedRegistry[Optional[int]](overwrite=True)
+    entries(
+        None, name="file.host", aliases="mirror/1", removable=False, replaceable=False
+    )
+    entries["plugin"] = None
+    with pytest.raises(KeyCollisionError):
+        entries["mirror/1"] = 1
+    with pytest.raises(RegistryError):
+        entries.unregister("FILE.HOST")
+    with pytest.raises(RegistryError):
+        entries.clear()
+    entries.unregister("plugin")
+    assert entries["file.host"] is entries["mirror/1"] is None
+
+
+def test_typed_decorator_can_restrict_replacement_alone():
+    handlers = TypedRegistry[Handler](overwrite=True)
+
+    @handlers(name="convert", aliases=["read"], replaceable=False)
+    def count(path: str) -> int:
+        return len(path)
+
+    with pytest.raises(KeyCollisionError):
+        handlers["read"] = count
+    handlers.unregister("read")
+    handlers["convert"] = count
+    assert handlers["convert"] is count
+
+
 def test_case_sensitive_assignment_and_overwrite():
     values = TypedRegistry[int](case_sensitive=True, overwrite=True)
     values["a"] = 1
