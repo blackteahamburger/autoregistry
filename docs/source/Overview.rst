@@ -160,7 +160,8 @@ accepted by each handler.
 
 
    class Handler(Protocol):
-       def __call__(self, path: str) -> int: ...
+       def __call__(self, path: str) -> int:
+           ...
 
 
    handlers = TypedRegistry[Handler]()
@@ -176,6 +177,7 @@ accepted by each handler.
 
 
    assert run(handlers) == 4
+   handlers.unregister("example.org")
 
 A type checker verifies the entries. At runtime, the registry stores the
 original objects. A module counts as one entry and dots and slashes are
@@ -183,7 +185,7 @@ always literal parts of a key. A string default passed to ``get`` names a
 fallback key, just as in ``Registry``.
 
 ``RegistryView[T]`` exposes the lookup methods to type checkers without
-exposing registration or ``clear``. It also accepts class registries, for
+exposing registration, ``unregister`` or ``clear``. It also accepts class registries, for
 example ``RegistryView[Type[Pokemon]]``. Passing a registry through this
 interface does not copy or freeze it.
 
@@ -218,6 +220,29 @@ we may want to configure via a yaml file.
        "lr_scheduler",
        "swa_utils",
    ]
+
+
+Removing a registration
+-----------------------
+Call ``unregister(name)`` with a direct key to remove a registration and its
+aliases. The same object can have other, independent registrations.
+
+.. code-block:: python
+
+   from autoregistry import RegistryDecorator
+
+   handlers = RegistryDecorator()
+   handlers(int, name="integer", aliases=["number"])
+   handlers(int, name="count")
+   handlers.unregister("number")
+   assert list(handlers) == ["count"]
+
+If a key has been overwritten, it belongs to the new registration.
+A missing key raises ``KeyError``. Like ``clear()``, ``unregister()`` changes only
+the registry you call it on. For example, a subclass registered in both a
+parent and a grandparent remains available in the parent after removal from
+the grandparent. To remove a nested entry, call
+``registry["group"].unregister("item")`` on the nested registry itself.
 
 
 .. _abstract base class: https://docs.python.org/3/library/abc.html

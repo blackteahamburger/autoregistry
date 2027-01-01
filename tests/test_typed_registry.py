@@ -56,6 +56,20 @@ def test_aliases_and_collisions():
     assert list(numbers) == ["one", "first", "start"]
 
 
+def test_unregister_literal_alias_and_explicit_none():
+    entries = TypedRegistry[Optional[int]](overwrite=True)
+    entries(None, name="file.host", aliases=["mirror/1", "mirror/2"])
+    entries["mirror/1"] = 1
+    entries(None, name="other")
+    keys = entries.keys()
+    entries.unregister("MIRROR/2")
+    assert list(keys) == ["mirror/1", "other"]
+    assert entries["mirror/1"] == 1
+    assert entries["other"] is None
+    with pytest.raises(KeyError):
+        entries.unregister("file.host")
+
+
 def test_case_sensitive_assignment_and_overwrite():
     values = TypedRegistry[int](case_sensitive=True, overwrite=True)
     values["a"] = 1

@@ -34,6 +34,8 @@ async def test_handler_registry() -> None:
     assert_type(next(handlers.items()), Tuple[str, Handler])
     assert_type(await handlers["copy"](path="file"), int)
     assert_type(await upload(path="file"), int)
+    assert_type(handlers.unregister("download"), None)
+    handlers.unregister(1)  # pyright: ignore
     await handlers["read"](other="file")  # pyright: ignore
     await handlers.get("missing")(path="file")  # pyright: ignore
     handlers["bad"] = 42  # pyright: ignore
@@ -70,6 +72,7 @@ def test_read_only_interface(handlers: RegistryView[Handler]) -> None:
     assert_type(next(iter(handlers.values())), Handler)
     _wider: RegistryView[object] = handlers
     handlers.clear()  # pyright: ignore
+    handlers.unregister("read")  # pyright: ignore
     handlers["copy"] = handlers["read"]  # pyright: ignore
 
 

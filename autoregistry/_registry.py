@@ -16,6 +16,7 @@ from typing import (
     List,
     Mapping,
     Optional,
+    Set,
     Tuple,
     Type,
     TypeVar,
@@ -50,6 +51,7 @@ DICT_METHODS = (
     "values",
     "items",
     "get",
+    "unregister",
     "clear",
 )
 
@@ -132,6 +134,9 @@ class _Registry(Dict[str, Any]):
         self.config = config
         self.name = name
         self.base = base
+        # Only registrations with aliases need extra bookkeeping. All names
+        # from one registration share a set, even if the value is reused.
+        self._alias_groups: Dict[str, Set[str]] = {}
 
         # Only a class registry has an owner.
         self._cls: Optional[type] = None
@@ -240,8 +245,25 @@ class _Registry(Dict[str, Any]):
             self._registration_keys(obj, name, aliases)
 
         for registry, keys in pending:
+            group = set(keys) if len(keys) > 1 else None
             for key in keys:
+                # Overwrites and re-imports move only the affected names.
+                previous = registry._alias_groups.pop(key, None)
+                if previous is not None:
+                    previous.remove(key)
+                if group is not None:
+                    registry._alias_groups[key] = group
                 registry[key] = obj
+
+    def unregister(self, name: str) -> None:
+        key = name if self.config.case_sensitive else name.lower()
+        for member in self._alias_groups.get(key, (key,)):
+            del self[member]
+            self._alias_groups.pop(member, None)
+
+    def clear(self) -> None:
+        self._alias_groups.clear()
+        super().clear()
 
     def _registration_keys(self, obj: Any, name: str, aliases: List[str]) -> List[str]:
         """Check the name and aliases against this registry's configuration."""
@@ -320,6 +342,19 @@ class _DictMixin:
             return self[default]
         else:
             return default
+
+    def unregister(self, name: str) -> None:
+        """Remove a local registration by its name or any of its aliases.
+
+        Only names still belonging to that registration are removed. Other
+        registries, including parents and children, are left unchanged.
+
+        Raises
+        ------
+        KeyError
+            If the name is not a direct key of this registry.
+        """
+        self.__registry__.unregister(name)
 
     def clear(self) -> None:
         self.__registry__.clear()
