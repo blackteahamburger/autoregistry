@@ -26,7 +26,7 @@ else:
 
 
 class EntryOptions(TypedDict, total=False):
-    """Naming and collision options shared by all registries."""
+    """Naming, collision and removal options shared by all registries."""
 
     case_sensitive: bool
     prefix: str
@@ -38,6 +38,7 @@ class EntryOptions(TypedDict, total=False):
     hyphen: bool
     transform: Optional[Callable[[str], str]]
     overwrite: bool
+    allow_removal: bool
 
 
 class DecoratorOptions(EntryOptions, total=False):
@@ -93,6 +94,9 @@ class RegistryConfig:
 
     # Require each subclass to define its registration key in its own body.
     key_attribute: Optional[str] = None
+
+    # Allow unregister() and clear() independently of overwrite.
+    allow_removal: bool = True
 
     def __post_init__(self) -> None:
         self._regex_validator = re.compile(self.regex) if self.regex else None

@@ -105,6 +105,8 @@ def test_optional_entry() -> None:
 def test_entry_options() -> None:
     options: EntryOptions = {"case_sensitive": True, "transform": str.lower}
     TypedRegistry[int](**options)
+    TypedRegistry[int](allow_removal=False)
+    TypedRegistry[int](allow_removal="no")  # pyright: ignore
     TypedRegistry[int](transform=lambda name: name.upper(), overwrite=True)
     TypedRegistry[int](split_keys=False)  # pyright: ignore
     TypedRegistry[int](recursive=True)  # pyright: ignore

@@ -160,8 +160,7 @@ accepted by each handler.
 
 
    class Handler(Protocol):
-       def __call__(self, path: str) -> int:
-           ...
+       def __call__(self, path: str) -> int: ...
 
 
    handlers = TypedRegistry[Handler]()
@@ -183,6 +182,9 @@ A type checker verifies the entries. At runtime, the registry stores the
 original objects. A module counts as one entry and dots and slashes are
 always literal parts of a key. A string default passed to ``get`` names a
 fallback key, just as in ``Registry``.
+
+Use ``TypedRegistry[Handler](allow_removal=False)`` to accept new handlers
+while preventing ``unregister()`` and ``clear()`` at runtime.
 
 ``RegistryView[T]`` exposes the lookup methods to type checkers without
 exposing registration, ``unregister`` or ``clear``. It also accepts class registries, for
@@ -238,7 +240,10 @@ aliases. The same object can have other, independent registrations.
    assert list(handlers) == ["count"]
 
 If a key has been overwritten, it belongs to the new registration.
-A missing key raises ``KeyError``. Like ``clear()``, ``unregister()`` changes only
+By default, a missing key raises ``KeyError``. With ``allow_removal=False``,
+both ``unregister()`` and ``clear()`` raise ``RegistryError`` before any lookup.
+
+Like ``clear()``, ``unregister()`` changes only
 the registry you call it on. For example, a subclass registered in both a
 parent and a grandparent remains available in the parent after removal from
 the grandparent. To remove a nested entry, call

@@ -5,7 +5,7 @@ from typing import Optional, Protocol, get_type_hints
 
 import pytest
 
-from autoregistry import KeyCollisionError, RegistryView, TypedRegistry
+from autoregistry import KeyCollisionError, RegistryError, RegistryView, TypedRegistry
 
 
 class Handler(Protocol):
@@ -68,6 +68,16 @@ def test_unregister_literal_alias_and_explicit_none():
     assert entries["other"] is None
     with pytest.raises(KeyError):
         entries.unregister("file.host")
+
+
+def test_disabling_removal_protects_typed_entries_and_aliases():
+    entries = TypedRegistry[int](allow_removal=False)
+    entries(1, name="file.host", aliases=["mirror/1"])
+    with pytest.raises(RegistryError):
+        entries.unregister("mirror/1")
+    with pytest.raises(RegistryError):
+        entries.clear()
+    assert entries["file.host"] == entries["mirror/1"] == 1
 
 
 def test_case_sensitive_assignment_and_overwrite():
