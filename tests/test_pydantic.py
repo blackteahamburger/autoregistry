@@ -9,7 +9,21 @@ from typing import ClassVar, Dict, List
 
 from pydantic import ValidationError
 
+from autoregistry import RegistryError
 from autoregistry.pydantic import BaseModel
+
+
+def test_protected_registration_is_independent_of_model_fields():
+    class Parent(BaseModel):
+        removable: bool = True
+
+    class Builtin(Parent, removable=False):
+        pass
+
+    assert Builtin().model_dump() == {"removable": True}
+    with pytest.raises(RegistryError):
+        Parent.unregister("builtin")
+    assert Parent["builtin"] is Builtin
 
 
 def test_empty_model_registry_has_a_title_and_remains_empty_after_rebuild():

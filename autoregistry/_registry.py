@@ -130,9 +130,10 @@ class _Registry(dict):
         self.config = config
         self.name = name
         self.base = base
-        # Only registrations with aliases need extra bookkeeping. All names
-        # from one registration share a set, even if the value is reused.
+        # Aliases from one registration share a set, even if the value is reused.
         self._alias_groups: Dict[str, Set[str]] = {}
+        self._non_removable: Set[str] = set()
+        self._non_replaceable: Set[str] = set()
 
         # These will be populated later
         self._cls: Any = None
@@ -197,6 +198,9 @@ class _Registry(dict):
         name: str = "",
         aliases: Union[str, None, Iterable[str]] = None,
         root: bool = False,
+        *,
+        removable: bool = True,
+        replaceable: bool = True,
     ):
         """Register an object to a registry, subject to configuration.
 
@@ -213,6 +217,10 @@ class _Registry(dict):
         root: bool
             Set to ``True`` when calling initial ``__register__``.
             Force register to immediate parent(s).
+        removable: bool
+            Whether the name and aliases can be removed from a registry.
+        replaceable: bool
+            Whether a later registration can replace these keys.
         """
         # Derive/Validate Name
         if not name:
@@ -244,6 +252,11 @@ class _Registry(dict):
             self._registration_keys(obj, name, aliases)
 
         for registry, keys in pending:
+            # Replacing a value must not make a reserved key removable.
+            if not removable:
+                registry._non_removable.update(keys)
+            if not replaceable:
+                registry._non_replaceable.update(keys)
             group = set(keys) if len(keys) > 1 else None
             for key in keys:
                 # Overwrites and re-imports move only the affected names.
@@ -261,12 +274,21 @@ class _Registry(dict):
     def unregister(self, name: str) -> None:
         self._check_removal()
         key = name if self.config.case_sensitive else name.lower()
-        for member in self._alias_groups.get(key, (key,)):
+        members = self._alias_groups.get(key, (key,))
+        if not self._non_removable.isdisjoint(members):
+            raise RegistryError(f'Cannot unregister "{key}" with removable=False.')
+        for member in members:
             del self[member]
+            self._non_replaceable.discard(member)
             self._alias_groups.pop(member, None)
 
     def clear(self) -> None:
         self._check_removal()
+        if self._non_removable:
+            raise RegistryError(
+                "Cannot clear a registry containing non-removable keys."
+            )
+        self._non_replaceable.clear()
         self._alias_groups.clear()
         super().clear()
 
@@ -290,6 +312,10 @@ class _Registry(dict):
         for key in keys:
             if config.split_keys and ("." in key or "/" in key):
                 raise InvalidNameError(f'Key "{key}" cannot contain "." or "/".')
+            if key in self._non_replaceable:
+                raise KeyCollisionError(
+                    f'Cannot replace "{key}" with replaceable=False.'
+                )
             if (
                 not config.overwrite
                 and key in self
@@ -357,7 +383,7 @@ class _DictMixin:
         Raises
         ------
         RegistryError
-            If ``allow_removal=False``. This check precedes the key lookup.
+            If ``allow_removal=False`` or any key in the group is non-removable.
         KeyError
             If the name is not a direct key of this registry.
         """
@@ -369,7 +395,8 @@ class _DictMixin:
         Raises
         ------
         RegistryError
-            If ``allow_removal=False``.
+            If ``allow_removal=False`` or any key is non-removable.
+            All entries remain in the registry in either case.
         """
         self.__registry__.clear()
 
@@ -441,6 +468,9 @@ class RegistryMeta(ABCMeta, _DictMixin):
         aliases: Union[str, None, Iterable[str]] = None,
         skip: bool = False,
         base: bool = False,
+        *,
+        removable: bool = True,
+        replaceable: bool = True,
         **config,
     ):
         """Create Class Constructor.
@@ -457,6 +487,10 @@ class RegistryMeta(ABCMeta, _DictMixin):
         base : bool
             Mark this class as a base registry class.
             Subclasses will not be registered to a base registry class.
+        removable : bool
+            Allow removal of this class's registration, subject to registry policy.
+        replaceable : bool
+            Allow replacement of this class's registration, subject to registry policy.
         """
         # Manipulate namespace instead of modifying attributes after calling __new__ so
         # that hooks like __init_subclass__ have appropriately set registry attributes.
@@ -524,6 +558,8 @@ class RegistryMeta(ABCMeta, _DictMixin):
             name=new_cls.__registry__.name,
             aliases=aliases,
             root=True,  # Always register to direct parents
+            removable=removable,
+            replaceable=replaceable,
         )
 
         return new_cls
@@ -592,6 +628,8 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
         *,
         name: str = "",
         aliases: Union[str, None, Iterable[str]] = None,
+        removable: bool = True,
+        replaceable: bool = True,
     ) -> _T:
         ...
 
@@ -603,6 +641,8 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
         *,
         name: str = "",
         aliases: Union[str, None, Iterable[str]] = None,
+        removable: bool = True,
+        replaceable: bool = True,
     ) -> "Callable[[_T], _T]":
         ...
 
@@ -613,21 +653,34 @@ class RegistryDecorator(Registry, _DictMixin, skip=True):
         *,
         name: str = "",
         aliases: Union[str, None, Iterable[str]] = None,
+        removable: bool = True,
+        replaceable: bool = True,
     ) -> Any:
-        config = self.__registry__.config
-
         if obj is None:
-            # Was called @my_registry(**config_params)
-            # Maybe copy config and update and pass it through
-            return partial(self.__call__, name=name, aliases=aliases)
+            # Older __call__ overrides may only accept name and aliases.
+            decorator = partial(self.__call__, name=name, aliases=aliases)
+            if removable and replaceable:
+                return decorator
+            return partial(decorator, removable=removable, replaceable=replaceable)
 
         if not ismodule(obj):
-            self.__registry__.register(obj, name=name, aliases=aliases)
+            self.__registry__.register(
+                obj,
+                name=name,
+                aliases=aliases,
+                removable=removable,
+                replaceable=replaceable,
+            )
             return obj
 
         if aliases:
             raise ModuleAliasError
+        if not removable or not replaceable:
+            raise RegistryError(
+                "Removal and replacement options require an individual entry."
+            )
 
+        config = self.__registry__.config
         if not config.split_keys and config.recursive:
             raise TypeError(
                 "split_keys=False cannot be combined with recursive module registration: "

@@ -204,4 +204,31 @@ the grandparent. To remove a nested entry, call
 ``registry["group"].unregister("item")`` on the nested registry itself.
 
 
+Protecting built-in entries
+---------------------------
+Set ``removable=False`` and ``replaceable=False`` on a built-in registration
+to keep its implementation available while plugins come and go.
+
+.. code-block:: python
+
+   from autoregistry import RegistryDecorator
+
+   handlers = RegistryDecorator()
+
+
+   @handlers(name="text", aliases=["txt"], removable=False, replaceable=False)
+   def text(data):
+       return data.decode()
+
+
+   handlers(bytes, name="plugin")
+   handlers.unregister("plugin")
+   assert handlers["text"] is handlers["txt"] is text
+
+Use either option independently. For example, a registry with
+``overwrite=True`` can keep a name available with ``removable=False``
+while allowing a plugin to replace its implementation. See
+:ref:`entry-protection` for how these options interact with aliases.
+
+
 .. _abstract base class: https://docs.python.org/3/library/abc.html

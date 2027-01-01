@@ -84,11 +84,13 @@ def test_decorator_preserves_signature() -> None:
     assert_type(handler("x"), float)
     handler(None)  # pyright: ignore
 
-    @registry(name="renamed", aliases="alias")
+    @registry(name="renamed", aliases="alias", removable=False, replaceable=False)
     def other(count: int) -> str:
         return str(count)
 
     assert_type(other(1), str)
+    registry(name="invalid", removable="yes")  # pyright: ignore
+    registry(handler, replaceable=1)  # pyright: ignore
 
 
 def test_decorator_registers_class_unchanged() -> None:
@@ -113,9 +115,17 @@ def test_decorator_subclass_can_extend_call() -> None:
             *,
             name: str = "",
             aliases: Union[str, None, Iterable[str]] = None,
+            removable: bool = True,
+            replaceable: bool = True,
             maxsize: Optional[int] = None,
         ) -> Any:
-            return super().__call__(obj, name=name, aliases=aliases)
+            return super().__call__(
+                obj,
+                name=name,
+                aliases=aliases,
+                removable=removable,
+                replaceable=replaceable,
+            )
 
     cached = CachedRegistry()
 
